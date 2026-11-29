@@ -53,6 +53,16 @@ QA 실무에서 매번 반복되던 **실행 → 결과 옮겨 적기 → 이슈
 |---|---|
 | ![TC](docs/images/tcxls.png) | ![앱 결과](docs/images/app2224.png) |
 
+### 운영 기능 (v0.5)
+
+| 대시보드: 파일별 최신 결과 | 환경 점검: 실행 전 Jira·브라우저·Appium·기기 확인 |
+|---|---|
+| ![대시보드](docs/images/v05_dashboard.png) | ![환경 점검](docs/images/v05_env.png) |
+
+| 이슈: Jira 상태 + 최근 실행으로 재발·해결 판정 | 실행 리포트: 보고용 한 장 (PDF 저장) |
+|---|---|
+| ![이슈](docs/images/v05_issues.png) | ![리포트](docs/images/v05_report.png) |
+
 ## 구성
 | 파일 | 역할 |
 |---|---|
