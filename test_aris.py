@@ -738,5 +738,14 @@ wb.save("app_tc.xlsx")
 app_suite = excel_tc.parse("app_tc.xlsx")[0]["app"]
 assert app_suite["capabilities"] == {"appium:appPackage": "com.saucelabs.mydemoapp.android", "appium:noReset": False,
                                      "appium:deviceName": "emulator-5554"} and app_suite["timeout_ms"] == 7000, app_suite
+# 웹에서 앱 TC를 올렸는데 Appium이 꺼져 있으면 '오류'가 아닌 '환경 확인 필요(blocked)'로 보류
+with open("app_tc.xlsx", "rb") as f:
+    bid = client.post("/api/runs", data={"file": (f, "app_tc.xlsx")}).get_json()["id"]
+for _ in range(40):
+    brun = client.get(f"/api/runs/{bid}").get_json()
+    if brun["status"] not in ("queued", "running"):
+        break
+    time.sleep(0.25)
+assert brun["status"] == "blocked" and "appium을 켠 뒤" in brun["error"] and not brun["results"], brun
 
 print("\n모든 셀프 테스트 통과")

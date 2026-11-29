@@ -4,3 +4,4 @@ openpyxl
 flask
 playwright
 Appium-Python-Client
+waitress

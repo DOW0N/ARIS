@@ -94,8 +94,10 @@ def worker():
             _, _, out = excel_tc.run_file(str(d / "input.xlsx"), suite_dir=str(ROOT),
                                           on_result=on_result, on_parsed=on_parsed)
             update(d, status="done", output=out.name, finished=datetime.now().isoformat(timespec="seconds"))
+        except aris.EnvError as e:  # Appium 꺼짐 등 환경 문제: 실행하지 않고 보류 (제품 결함·실행 오류와 구분)
+            update(d, status="blocked", error=str(e), finished=datetime.now().isoformat(timespec="seconds"))
         except Exception as e:  # 엑셀 형식 오류 등: 화면에 이유를 보여준다
-            update(d, status="error", error=str(e) if isinstance(e, aris.EnvError) else f"{type(e).__name__}: {e}",
+            update(d, status="error", error=f"{type(e).__name__}: {e}",
                    finished=datetime.now().isoformat(timespec="seconds"))
         finally:
             jobs.task_done()
@@ -281,4 +283,12 @@ if __name__ == "__main__":
         print(" * 창을 닫으면 ARIS가 종료돼요")
     threading.Thread(target=worker, daemon=True).start()
     # 기본은 내 PC에서만 접속. 팀에서 같이 쓰려면 HOST=0.0.0.0 (스크립트 TC가 서버에서 실행되므로 내부망에서만)
-    app.run(host=os.environ.get("HOST", "127.0.0.1"), port=port, threaded=True)
+    host = os.environ.get("HOST", "127.0.0.1")
+    try:  # 정식 서버: 연결을 재사용(keep-alive)해 새로고침·자동 갱신 때 연결이 끊기거나 쌓이는 일을 줄인다
+        from waitress import serve
+    except ImportError:
+        print(" * waitress가 없어 개발용 서버로 실행해요 (pip install -r requirements.txt 권장)")
+        app.run(host=host, port=port, threaded=True)
+    else:
+        print(f" * ARIS 실행 중: http://127.0.0.1:{port}  (끄려면 Ctrl+C)")
+        serve(app, host=host, port=port, threads=8, channel_timeout=60)
