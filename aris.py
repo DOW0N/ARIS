@@ -720,6 +720,28 @@ def report_to_jira(fields, case_id, screenshot):
     return key
 
 
+def aris_issues():
+    """ARIS가 등록한 Jira 이슈(라벨 aris)의 현재 상태. Jira 미연결이면 None."""
+    env = {k: os.environ.get(k) for k in ("JIRA_URL", "JIRA_EMAIL", "JIRA_TOKEN", "JIRA_PROJECT")}
+    if not all(env.values()):
+        return None
+    url = env["JIRA_URL"].rstrip("/")
+    # shortcut: 최근 100건만 가져옴, 이슈가 그보다 많아지면 nextPageToken으로 이어 받기
+    r = JIRA.post(f"{url}/rest/api/3/search/jql", auth=(env["JIRA_EMAIL"], env["JIRA_TOKEN"]), timeout=15,
+                  json={"jql": f'project="{env["JIRA_PROJECT"]}" AND labels="aris" ORDER BY created DESC',
+                        "fields": ["summary", "status", "priority", "created", "labels"], "maxResults": 100})
+    check(r)
+    out = []
+    for it in r.json().get("issues", []):
+        f = it["fields"]
+        tc = next((l[5:] for l in f.get("labels", []) if l.startswith("aris-")), None)
+        out.append({"key": it["key"], "tc": tc, "summary": f.get("summary", ""),
+                    "status": (f.get("status") or {}).get("name", ""),
+                    "done": ((f.get("status") or {}).get("statusCategory") or {}).get("key") == "done",
+                    "priority": (f.get("priority") or {}).get("name", ""), "created": (f.get("created") or "")[:19]})
+    return out
+
+
 # ---------------- 실행 ----------------
 # ---------------- 환경 점검 ----------------
 APPIUM_SERVER = "http://127.0.0.1:4723"

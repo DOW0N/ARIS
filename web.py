@@ -13,6 +13,7 @@ from datetime import datetime
 from pathlib import Path
 from urllib.parse import quote
 
+import requests
 from flask import Flask, abort, jsonify, request, send_file, send_from_directory
 
 import aris
@@ -143,6 +144,38 @@ def uploaded_xlsx():
 @app.get("/api/env")
 def env_check():
     return {"items": aris.check_env()}
+
+
+@app.get("/api/issues")
+def issues():
+    """Jira 상태 + 실행 기록을 합쳐, 이슈마다 '최근 실행에서도 실패하는지(재발)'를 판정한다."""
+    latest, seen = {}, {}  # TC ID → 가장 최근 실행 결과 / 이슈 키 → 처음 기록된 실행
+    with state_lock:
+        runs = sorted((load(d) for d in RUNS.iterdir() if (d / "run.json").exists()), key=lambda r: r["created"])
+    for r in runs:
+        for x in r["results"]:
+            # shortcut: TC ID가 파일마다 겹치면 마지막 실행 기준, 겹치는 일이 생기면 파일명까지 키로 사용
+            latest[x["id"]] = {"passed": x["passed"], "when": r["created"], "file": r["filename"], "run": r["id"]}
+            if x.get("issue"):
+                seen.setdefault(x["issue"], {"tc": x["id"], "summary": x["name"], "created": r["created"]})
+    error = None
+    try:
+        jira = aris.aris_issues()
+    except (requests.RequestException, RuntimeError) as e:
+        jira, error = None, f"Jira에서 상태를 가져오지 못했어요: {e}"
+    items = jira if jira is not None else [{"key": k, **v, "status": "", "done": None, "priority": ""} for k, v in seen.items()]
+    for it in items:
+        last = latest.get(it["tc"])
+        it["last"] = last
+        if not last:
+            it["verdict"] = "no-run"
+        elif it["done"] is None:
+            it["verdict"] = "pass" if last["passed"] else "failing"
+        elif it["done"]:
+            it["verdict"] = "regressed" if not last["passed"] else "resolved"
+        else:
+            it["verdict"] = "fixed" if last["passed"] else "failing"
+    return {"jira": jira is not None, "jira_url": os.environ.get("JIRA_URL", "").rstrip("/") or None, "error": error, "items": items}
 
 
 @app.post("/api/runs")

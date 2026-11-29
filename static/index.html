@@ -219,7 +219,7 @@
       <a href="#/dashboard" data-view="dashboard">대시보드</a>
       <a href="#/runs" data-view="runs">실행</a>
       <a href="#/review" data-view="review">TC 검토 <span class="badge" id="review-badge" hidden>0</span></a>
-      <a href="#/issues" data-view="issues">이슈 <span class="soon">준비 중</span></a>
+      <a href="#/issues" data-view="issues">이슈</a>
       <a href="#/reports" data-view="reports">리포트</a>
       <a href="#/settings" data-view="settings">설정</a>
     </nav>
@@ -592,6 +592,47 @@ async function reviewRun() {
   location.hash = `#/runs/${body.id}`;
 }
 
+// ---- 이슈: ARIS가 올린 Jira 이슈의 현재 상태 + 최근 실행 결과로 재발·해결 판정 ----
+let issueData = null, issueAt = 0;
+const VERDICT = {
+  regressed: ["재발 의심", "fail", "Jira는 완료인데 최근 실행에서 다시 실패했어요"],
+  failing: ["계속 실패", "warn", "최근 실행에서도 실패해요"],
+  fixed: ["해결 확인 가능", "pass", "최근 실행에서 통과했어요. Jira에서 닫아도 돼요"],
+  resolved: ["해결됨", "idle", "Jira 완료 · 최근 실행 통과"],
+  pass: ["최근 통과", "pass", "최근 실행에서 통과했어요"],
+  "no-run": ["실행 기록 없음", "idle", "이 PC의 실행 기록에 해당 TC가 없어요"],
+};
+async function renderIssues(force) {
+  if (force || !issueData || Date.now() - issueAt > 60000) {  // Jira 조회는 1분에 한 번만 (자동 갱신 때마다 부르지 않게)
+    issueData = await get("/api/issues").then(json); issueAt = Date.now();
+  }
+  const d = issueData, it = d.items;
+  const n = (v) => it.filter((x) => x.verdict === v).length;
+  const link = (k) => d.jira_url ? `<a href="${esc(d.jira_url)}/browse/${esc(k)}" target="_blank" rel="noopener">${esc(k)}</a>` : esc(k);
+  const rows = it.map((x) => {
+    const [label, cls, why] = VERDICT[x.verdict] || VERDICT["no-run"];
+    const last = x.last ? `<span class="chip ${x.last.passed ? "pass" : "fail"}">${x.last.passed ? "OK" : "NG"}</span><div class="meta">${esc(x.last.when.replace("T", " ").slice(0, 16))} · ${esc(x.last.file)}</div>` : `<span class="note">-</span>`;
+    return `<tr><td class="id">${link(x.key)}</td><td class="id">${esc(x.tc || "-")}</td><td>${esc(x.summary)}</td>
+      <td style="white-space:nowrap">${esc(x.priority || "-")}</td><td style="white-space:nowrap">${esc(x.status || (d.jira ? "-" : "dry-run"))}</td><td>${last}</td>
+      <td><span class="chip ${cls}" title="${esc(why)}">${label}</span><div class="meta">${esc(why)}</div></td></tr>`;
+  }).join("");
+  setMain(`${head(d.jira ? "ARIS가 등록한 Jira 이슈의 지금 상태" : "실행 기록에 남은 이슈 (Jira 미연결)", "이슈")}
+    <section class="panel">
+      <div class="tiles">
+        <div class="tile"><b>${it.length}</b><span>ARIS 이슈</span></div>
+        <div class="tile"><b style="color:var(--fail)">${n("regressed")}</b><span>재발 의심</span></div>
+        <div class="tile"><b style="color:var(--warn)">${n("failing")}</b><span>계속 실패</span></div>
+        <div class="tile"><b style="color:var(--pass)">${n("fixed")}</b><span>해결 확인 가능</span></div>
+      </div>
+      ${d.error ? `<p class="msg warn" style="margin:14px 18px">${esc(d.error)}</p>` : ""}
+      <div class="d-head" style="padding:14px 18px"><p class="note" style="margin:0">Jira 상태와 이 PC의 최근 실행 결과를 함께 봐요. 완료된 이슈가 다시 실패하면 <b>재발 의심</b>, 열린 이슈가 통과하면 <b>해결 확인 가능</b>으로 알려 줘요.</p>
+        <div class="spacer"></div><button type="button" class="btn ghost" id="issues-refresh">새로고침</button></div>
+      ${it.length ? `<div class="table-wrap"><table><thead><tr><th>이슈</th><th>TC</th><th>제목</th><th>우선순위</th><th>Jira 상태</th><th>최근 실행</th><th>판정</th></tr></thead><tbody>${rows}</tbody></table></div>`
+        : `<div class="empty"><strong>ARIS가 등록한 이슈가 아직 없어요</strong>실패한 TC가 있으면 Jira에 자동으로 등록되고 여기에 모여요</div>`}
+    </section>`);
+  $("#issues-refresh").onclick = () => { issueData = null; render(); };
+}
+
 // ---- 리포트: 실행 한 번 = 보고용 HTML 한 장 (인쇄하면 PDF) ----
 function renderReports() {
   const done = runs.filter((r) => !["queued", "running"].includes(r.status));
@@ -683,7 +724,7 @@ async function draw() {
   $("#review-badge").textContent = review;
   if (view === "runs") await renderRuns();
   else if (view === "review") renderReview();
-  else if (view === "issues") renderSoon("이슈", info.jira_url ? `등록된 이슈는 <a href="${esc(info.jira_url)}" target="_blank">Jira</a>에서 확인할 수 있어요. 실행별 이슈 번호는 '실행' 화면의 이슈 칸에 있어요.` : "Jira를 연결하면 실패한 TC가 이슈로 등록돼요. '설정'에서 방법을 확인하세요.");
+  else if (view === "issues") await renderIssues();
   else if (view === "reports") renderReports();
   else if (view === "settings") renderSettings();
   else await renderDashboard();

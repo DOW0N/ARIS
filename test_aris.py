@@ -1,5 +1,6 @@
 """네트워크 없이 로컬 가짜 서버로 실행기를 검증한다. 실행: python test_aris.py"""
 import json
+import shutil
 import os
 import tempfile
 import threading
@@ -554,7 +555,11 @@ class FakeJira(BaseHTTPRequestHandler):
             code, out = 400, {"errors": {"issuetype": "이슈 유형을 찾을 수 없음"}}
         elif self.path == "/rest/api/3/search/jql":
             label = json.loads(body)["jql"].split('labels="')[1].split('"')[0]
-            code, out = 200, {"issues": [{"key": k} for k, f in jira["issues"].items() if label in f["labels"]]}
+            done = jira.get("done", set())
+            code, out = 200, {"issues": [{"key": k, "fields": {
+                "summary": f["summary"], "labels": f["labels"], "priority": f.get("priority"), "created": "2026-11-29T10:00:00.000+0900",
+                "status": {"name": "완료" if k in done else "해야 할 일", "statusCategory": {"key": "done" if k in done else "new"}}}}
+                for k, f in jira["issues"].items() if label in f["labels"]]}
         elif self.path == "/rest/api/2/issue" and jira.get("no_priority") and "priority" in json.loads(body)["fields"]:
             code, out = 400, {"errors": {"priority": "Field 'priority' cannot be set."}}
         elif self.path == "/rest/api/2/issue":
@@ -603,6 +608,21 @@ assert "priority" not in aris.issue_fields({**web_bad, "severity": "애매"}, {}
 jira["no_priority"] = True
 r4 = aris.run_suite({"web": {"base_url": base, "timeout_ms": 1500}, "cases": [{**web_bad, "id": "W9", "severity": "최상"}]}, ".")[0]
 assert r4["issue"] and "priority" not in jira["issues"][r4["issue"]], r4
+# 이슈 화면: Jira 상태 + 실행 기록 → 완료된 이슈가 다시 실패하면 '재발 의심', 열린 이슈가 통과하면 '해결 확인 가능'
+fake_run = lambda rid, created, passed: web.save((web.RUNS / rid).mkdir() or web.RUNS / rid, {
+    "id": rid, "filename": "w.xlsx", "status": "done", "created": created, "total": 1, "cases": [], "invalid": [],
+    "results": [{"id": "W2", "type": "web", "name": "x", "passed": passed, "errors": [], "screenshot": None, "issue": "QA-1", "issue_error": None}]})
+fake_run("issuetestA", "2099-01-01T00:00:00", False)
+jira["done"] = {"QA-1"}
+data = client.get("/api/issues").get_json()
+q1 = next(i for i in data["items"] if i["key"] == "QA-1")
+assert data["jira"] and q1["tc"] == "W2" and q1["status"] == "완료" and q1["verdict"] == "regressed", q1
+jira["done"] = set()
+fake_run("issuetestB", "2099-01-02T00:00:00", True)
+q1 = next(i for i in client.get("/api/issues").get_json()["items"] if i["key"] == "QA-1")
+assert q1["verdict"] == "fixed" and q1["last"]["passed"], q1
+for rid in ("issuetestA", "issuetestB"):
+    shutil.rmtree(web.RUNS / rid)
 # 환경 점검: Jira 연결·프로젝트 확인, Appium이 꺼져 있으면 경고
 env = {i["name"]: i for i in aris.check_env("http://127.0.0.1:9")}
 assert env["Jira"]["state"] == "ok" and "프로젝트 QA (ARIS)" in env["Jira"]["detail"], env["Jira"]
