@@ -226,6 +226,13 @@ assert [r["passed"] for r in run["results"]] == [True, True, False] and len(run[
 assert run["results"][2]["screenshot"] == "E3.png"
 assert client.get(f"/runs/{run_id}/shot/E3.png").status_code == 200
 assert client.get(f"/runs/{run_id}/output").status_code == 200
+# 리포트: 요약·판정 분류·실패 화면(파일 안에 포함)·작성 오류가 한 장에, 내려받기 지원
+rep = client.get(f"/runs/{run_id}/report")
+html = rep.get_data(as_text=True)
+assert rep.status_code == 200 and "ARIS 실행 리포트" in html and "결함 의심 1건" in html, html[:300]
+assert "data:image/png;base64," in html and "E3" in html and "TC 작성 오류" in html and "dry-run" in html
+dl = client.get(f"/runs/{run_id}/report?download=1")
+assert "attachment" in dl.headers["Content-Disposition"] and ".html" in dl.headers["Content-Disposition"]
 assert client.get("/api/runs/..%2F..").status_code == 404
 assert client.get("/api/runs").get_json()[0]["passed"] == 2
 # 기록 삭제: 끝난 실행은 지워지고, 실행 중인 것은 거부
@@ -747,5 +754,6 @@ for _ in range(40):
         break
     time.sleep(0.25)
 assert brun["status"] == "blocked" and "appium을 켠 뒤" in brun["error"] and not brun["results"], brun
+assert "실행 보류" in client.get(f"/runs/{bid}/report").get_data(as_text=True)
 
 print("\n모든 셀프 테스트 통과")

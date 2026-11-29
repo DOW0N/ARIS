@@ -11,11 +11,13 @@ import threading
 import uuid
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import quote
 
 from flask import Flask, abort, jsonify, request, send_file, send_from_directory
 
 import aris
 import excel_tc
+import report
 
 ROOT = aris.APP_DIR  # 사용자 폴더: jira.env, scripts/, 예전 runs/
 RES = Path(getattr(sys, "_MEIPASS", ROOT))  # 화면·템플릿 (exe 안에 묶인 파일)
@@ -238,6 +240,19 @@ def download_output(run_id):
     if not name:
         abort(404)
     return send_file(d / name, as_attachment=True)
+
+
+@app.get("/runs/<run_id>/report")
+def run_report(run_id):
+    d = run_dir(run_id)
+    run = load(d)
+    jira = all(os.environ.get(k) for k in ("JIRA_URL", "JIRA_EMAIL", "JIRA_TOKEN", "JIRA_PROJECT"))
+    html = report.build(run, d, os.environ["JIRA_URL"].rstrip("/") if jira else None)
+    resp = app.response_class(html, mimetype="text/html")
+    if request.args.get("download"):
+        name = f"ARIS_리포트_{Path(run['filename']).stem}_{(run.get('started') or run['created'])[:10]}.html"
+        resp.headers["Content-Disposition"] = f"attachment; filename*=UTF-8''{quote(name)}"
+    return resp
 
 
 @app.get("/runs/<run_id>/shot/<name>")

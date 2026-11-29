@@ -220,7 +220,7 @@
       <a href="#/runs" data-view="runs">실행</a>
       <a href="#/review" data-view="review">TC 검토 <span class="badge" id="review-badge" hidden>0</span></a>
       <a href="#/issues" data-view="issues">이슈 <span class="soon">준비 중</span></a>
-      <a href="#/reports" data-view="reports">리포트 <span class="soon">준비 중</span></a>
+      <a href="#/reports" data-view="reports">리포트</a>
       <a href="#/settings" data-view="settings">설정</a>
     </nav>
     <div class="jira off" id="jira">Jira 확인 중</div>
@@ -456,6 +456,7 @@ function detailOf(run) {
   const shown = rows.filter((r) => filter === "all" || r.state === filter || (filter === "invalid" && r.state === "convert"));
   return `<div class="d-head"><h3>${esc(run.filename)}</h3><span class="chip ${cls}">${label}</span><div class="spacer"></div>
       <button type="button" class="btn ghost" data-act="delete" data-id="${esc(run.id)}" ${run.status === "queued" || run.status === "running" ? 'aria-disabled="true"' : ""}>기록 삭제</button>
+      ${run.status === "queued" || run.status === "running" ? "" : `<a class="btn ghost" style="display:inline-flex;align-items:center;text-decoration:none" href="/runs/${esc(run.id)}/report" target="_blank" rel="noopener">리포트</a>`}
       <a class="btn navy" style="display:inline-flex;align-items:center;text-decoration:none" href="/runs/${esc(run.id)}/output" aria-disabled="${!run.output}">결과 엑셀 받기</a></div>
     <div class="tiles">
       <div class="tile"><b>${total}</b><span>실행 대상</span></div>
@@ -591,6 +592,24 @@ async function reviewRun() {
   location.hash = `#/runs/${body.id}`;
 }
 
+// ---- 리포트: 실행 한 번 = 보고용 HTML 한 장 (인쇄하면 PDF) ----
+function renderReports() {
+  const done = runs.filter((r) => !["queued", "running"].includes(r.status));
+  const rows = done.map((r) => {
+    const [label, cls] = chipOf(r);
+    return `<tr><td><b>${esc(r.filename)}</b><div class="note">${esc((r.started || r.created).replace("T", " "))}${r.started ? " · " + duration(r) : ""}</div></td>
+      <td><span class="chip ${cls}">${esc(label)}</span></td>
+      <td class="id">${r.passed}/${r.total ?? 0}</td><td class="id">${r.issues}</td>
+      <td style="text-align:right;white-space:nowrap"><a class="btn ghost" style="display:inline-flex;align-items:center;text-decoration:none" href="/runs/${esc(r.id)}/report" target="_blank" rel="noopener">리포트 열기</a>
+        <a class="btn ghost" style="display:inline-flex;text-decoration:none" href="/runs/${esc(r.id)}/report?download=1">HTML 받기</a></td></tr>`;
+  }).join("");
+  setMain(`${head("실행 결과를 보고용 한 장으로", "리포트")}
+    <section class="panel"><h2>실행별 리포트</h2>
+    <p class="note" style="margin:14px 18px 0">요약 · 판정 분류(결함 의심 / 환경 문제 / TC 작성 오류) · 실패 화면 · Jira 링크가 한 장에 들어가요. 리포트를 열고 'PDF로 저장'을 누르면 PDF로 남길 수 있어요.</p>
+    ${done.length ? `<div style="overflow-x:auto"><table><thead><tr><th>TC 파일</th><th>상태</th><th>통과</th><th>이슈</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`
+      : `<div class="empty"><strong>아직 끝난 실행이 없어요</strong>TC를 실행하면 여기서 리포트를 볼 수 있어요</div>`}</section>`);
+}
+
 // ---- 준비 중 / 설정 ----
 function renderSoon(title, body) {
   $("#main").innerHTML = `${head("준비 중인 기능", title)}<section class="panel soon-box"><h2>${esc(title)} 화면은 준비 중이에요</h2><p>${body}</p></section>`;
@@ -665,7 +684,7 @@ async function draw() {
   if (view === "runs") await renderRuns();
   else if (view === "review") renderReview();
   else if (view === "issues") renderSoon("이슈", info.jira_url ? `등록된 이슈는 <a href="${esc(info.jira_url)}" target="_blank">Jira</a>에서 확인할 수 있어요. 실행별 이슈 번호는 '실행' 화면의 이슈 칸에 있어요.` : "Jira를 연결하면 실패한 TC가 이슈로 등록돼요. '설정'에서 방법을 확인하세요.");
-  else if (view === "reports") renderSoon("리포트", "실행 결과를 보고용으로 정리한 리포트(HTML·PDF)가 들어올 예정이에요. 지금은 '실행' 화면에서 결과 엑셀을 받을 수 있어요.");
+  else if (view === "reports") renderReports();
   else if (view === "settings") renderSettings();
   else await renderDashboard();
 }
