@@ -601,7 +601,7 @@ function renderReports() {
       <td><span class="chip ${cls}">${esc(label)}</span></td>
       <td class="id">${r.passed}/${r.total ?? 0}</td><td class="id">${r.issues}</td>
       <td style="text-align:right;white-space:nowrap"><a class="btn ghost" style="display:inline-flex;align-items:center;text-decoration:none" href="/runs/${esc(r.id)}/report" target="_blank" rel="noopener">리포트 열기</a>
-        <a class="btn ghost" style="display:inline-flex;text-decoration:none" href="/runs/${esc(r.id)}/report?download=1">HTML 받기</a></td></tr>`;
+        <a class="btn ghost" style="display:inline-flex;align-items:center;text-decoration:none" href="/runs/${esc(r.id)}/report?download=1">HTML 받기</a></td></tr>`;
   }).join("");
   setMain(`${head("실행 결과를 보고용 한 장으로", "리포트")}
     <section class="panel"><h2>실행별 리포트</h2>
