@@ -755,6 +755,26 @@ try:
     raise AssertionError("웹에서 앱 전용 키워드는 막아야 함")
 except ValueError as e:
     assert "웹에서 쓸 수 없는 키워드" in str(e)
+# iOS: 플랫폼 설정에 따라 XCUITest 기본값, label/name으로 찾기, iOS 스와이프, 번들 ID로 재시작
+class IOSDriver(FakeDriver):
+    def xml(self):
+        return f"""<r><n name="Username" value="{self.user}"/><n label="Login" name="login button"/>
+            <n label="Products" displayed="{'true' if self.screen == 'home' else 'false'}"/></r>"""
+    def terminate_app(self, b): self.calls.append(("terminate", b))
+    def activate_app(self, b): self.calls.append(("activate", b))
+ios_cfg = {"capabilities": {"platformName": "iOS", "appium:bundleId": "com.saucelabs.mydemo.app.ios"}}
+caps = aris.app_caps(ios_cfg)
+assert caps["appium:automationName"] == "XCUITest" and "appium:autoGrantPermissions" not in caps, caps
+assert aris.app_caps({})["appium:automationName"] == "UiAutomator2"
+drv = IOSDriver()
+errs, _, _ = aris.app_steps(app_case("I1", "클릭 | Login\n스와이프 | 위\n앱재시작\n존재 | Username"), ios_cfg, drv)
+assert not errs, errs
+assert ("mobile: swipe", "up") in drv.calls and ("terminate", "com.saucelabs.mydemo.app.ios") in drv.calls, drv.calls
+errs, _, _ = aris.app_steps(app_case("I2", "앱재시작"), {"capabilities": {"platformName": "iOS"}}, IOSDriver())
+assert errs and "번들 ID" in errs[0], errs
+name, state, _ = aris.ios_sim_status()
+assert state in ("ok", "warn") and "iOS" in name
+
 # 설정 시트: 쉬운 이름 → Appium 설정, 판정 대기는 앱에도 적용
 wb = Workbook(); ws = wb.active
 ws.append(["TC ID", "유형", "테스트 절차", "기대 결과"]); ws.append(["A1", "앱", "클릭 | Login", "보임 | Products"])
@@ -765,6 +785,14 @@ wb.save("app_tc.xlsx")
 app_suite = excel_tc.parse("app_tc.xlsx")[0]["app"]
 assert app_suite["capabilities"] == {"appium:appPackage": "com.saucelabs.mydemoapp.android", "appium:noReset": False,
                                      "appium:deviceName": "emulator-5554"} and app_suite["timeout_ms"] == 7000, app_suite
+wb = Workbook(); ws = wb.active
+ws.append(["TC ID", "유형", "테스트 절차", "기대 결과"]); ws.append(["A1", "앱", "클릭 | Login", "보임 | Products"])
+st = wb.create_sheet("설정"); st.append(["항목", "값"])
+for r in [["플랫폼", "iOS"], ["번들 ID", "com.saucelabs.mydemo.app.ios"], ["OS 버전", "18.2"]]:
+    st.append(r)
+wb.save("app_tc_ios.xlsx")
+assert excel_tc.parse("app_tc_ios.xlsx")[0]["app"]["capabilities"] == {"platformName": "iOS", "appium:bundleId": "com.saucelabs.mydemo.app.ios",
+                                                                      "appium:platformVersion": "18.2"}
 # 웹에서 앱 TC를 올렸는데 Appium이 꺼져 있으면 '오류'가 아닌 '환경 확인 필요(blocked)'로 보류
 with open("app_tc.xlsx", "rb") as f:
     bid = client.post("/api/runs", data={"file": (f, "app_tc.xlsx")}).get_json()["id"]

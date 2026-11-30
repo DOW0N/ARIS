@@ -37,7 +37,8 @@ NO_ARG = {"뒤로", "새로고침", "창닫기", "이동됨", "키보드닫기",
 THREE_PART = {"입력": "입력 | 대상 | 값", "선택": "선택 | 목록 | 고를 항목"}
 SETTINGS = {"API 주소": ("api", "base_url"), "웹 주소": ("web", "base_url"), "Appium 서버": ("app", "server")}
 APP_SETTINGS = {"앱 파일": "appium:app", "앱 패키지": "appium:appPackage", "앱 시작 화면": "appium:appActivity",
-                "기기 이름": "appium:deviceName"}  # 쉬운 이름 → Appium 설정 이름
+                "기기 이름": "appium:deviceName", "번들 ID": "appium:bundleId", "OS 버전": "appium:platformVersion",
+                "플랫폼": "platformName", "기기 UDID": "appium:udid"}  # 쉬운 이름 → Appium 설정 이름
 WAITS = {"페이지 로딩 대기(초)": "nav_timeout_ms", "판정 대기(초)": "timeout_ms", "TC 간 대기(초)": "case_delay_ms"}
 FILLS = {"PASS": PatternFill("solid", fgColor="C6EFCE"), "FAIL": PatternFill("solid", fgColor="FFC7CE"),
          "작성 오류": PatternFill("solid", fgColor="FFEDD5"), "미실행": PatternFill("solid", fgColor="E7E6E6"),

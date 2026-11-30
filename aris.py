@@ -447,6 +447,20 @@ def run_web(case, cfg, ctx):
 APP_DEFAULTS = {"platformName": "Android", "appium:automationName": "UiAutomator2",
                 "appium:autoGrantPermissions": True,  # 위치·알림 같은 권한 팝업이 TC를 막지 않게 미리 허용
                 "appium:newCommandTimeout": 300}
+IOS_DEFAULTS = {"platformName": "iOS", "appium:automationName": "XCUITest",
+                "appium:autoAcceptAlerts": True,  # iOS 권한 팝업은 '허용'으로 자동 처리
+                "appium:newCommandTimeout": 300}
+# 화면 글자로 찾을 때 볼 속성: Android는 text/content-desc, iOS는 label/name/value
+TEXT_ATTRS = {"android": ("@text", "@content-desc", "@hint", "@resource-id"), "ios": ("@label", "@name", "@value")}
+
+
+def is_ios(cfg):
+    return str(cfg.get("capabilities", {}).get("platformName", "")).lower() == "ios"
+
+
+def app_caps(cfg):
+    caps = cfg.get("capabilities", {})
+    return {**(IOS_DEFAULTS if is_ios(cfg) else APP_DEFAULTS), **caps}
 SWIPE = {"위": "up", "아래": "down", "왼쪽": "left", "오른쪽": "right"}  # 손가락이 움직이는 방향
 
 
@@ -462,10 +476,11 @@ def xlit(text):
 def app_steps(case, cfg, driver):
     """앱 TC의 단계를 실행. driver는 Appium 세션(테스트에서는 가짜 드라이버)."""
     anr_seen = []  # 결과 메시지에 '에뮬레이터 응답 없음이 있었다'고 남겨 원인 판단을 돕는다
+    ios = is_ios(cfg)
 
     def all_by_text(text, exact=True):
         t = xlit(text)
-        attrs = ("@text", "@content-desc", "@hint", "@resource-id")
+        attrs = TEXT_ATTRS["ios" if ios else "android"]
         cond = " or ".join(f"{a}={t}" if exact else f"contains({a},{t})" for a in attrs)
         return driver.find_elements("xpath", f"//*[{cond}]")
 
@@ -488,7 +503,7 @@ def app_steps(case, cfg, driver):
 
     def located(loc):
         found = _located(loc)
-        if not found and clear_anr():
+        if not found and not ios and clear_anr():  # ANR 창은 Android 에뮬레이터에만 있음
             found = _located(loc)
         return found
 
@@ -512,6 +527,9 @@ def app_steps(case, cfg, driver):
         return shown[0]
 
     def swipe(direction):
+        if ios:
+            driver.execute_script("mobile: swipe", {"direction": direction})
+            return
         size = driver.get_window_size()
         driver.execute_script("mobile: swipeGesture", {
             "left": int(size["width"] * 0.1), "top": int(size["height"] * 0.2),
@@ -552,7 +570,10 @@ def app_steps(case, cfg, driver):
             except Exception:  # 키보드가 이미 닫혀 있으면 그대로 진행
                 pass
         elif action == "restart_app":
-            pkg = cfg.get("capabilities", {}).get("appium:appPackage") or driver.current_package
+            caps = cfg.get("capabilities", {})
+            pkg = caps.get("appium:bundleId") if ios else caps.get("appium:appPackage") or driver.current_package
+            if not pkg:
+                raise ValueError("iOS에서 '앱재시작'을 쓰려면 설정 시트에 '번들 ID'를 적어 주세요")
             driver.terminate_app(pkg)
             driver.activate_app(pkg)
         elif action == "back":
@@ -573,7 +594,7 @@ def run_app(case, cfg, ctx):
     from appium.options.common import AppiumOptions
 
     opts = AppiumOptions()
-    opts.load_capabilities({**APP_DEFAULTS, **cfg.get("capabilities", {})})
+    opts.load_capabilities(app_caps(cfg))
     try:  # 케이스마다 새 세션: 앱 데이터가 초기화돼 항상 같은 상태(비로그인)에서 시작
         driver = webdriver.Remote(cfg.get("server", APPIUM_SERVER), options=opts)
     except Exception as e:
@@ -817,7 +838,25 @@ def check_env(server=APPIUM_SERVER):
                 add("Android 기기 (앱 TC)", "warn", "연결된 기기 없음" + (f" ({', '.join(other)})" if other else "") + " → 에뮬레이터를 켜고 adb devices로 확인하세요")
         except subprocess.TimeoutExpired:
             add("Android 기기 (앱 TC)", "warn", "adb가 응답하지 않음 → taskkill /F /IM adb.exe 후 adb devices를 다시 실행하세요")
+
+    if sys.platform == "darwin":  # iOS 시뮬레이터는 Mac에서만 돌아감
+        add(*ios_sim_status())
     return out
+
+
+def ios_sim_status():
+    """(이름, 상태, 설명). 켜진 iOS 시뮬레이터를 xcrun simctl로 확인한다."""
+    name = "iOS 시뮬레이터 (앱 TC)"
+    if not shutil.which("xcrun"):
+        return name, "warn", "xcrun을 찾지 못함 → Xcode를 설치하고 xcode-select --install을 실행하세요"
+    try:
+        out = subprocess.run(["xcrun", "simctl", "list", "devices", "booted"], capture_output=True, text=True, timeout=15).stdout
+    except subprocess.TimeoutExpired:
+        return name, "warn", "simctl이 응답하지 않음 → Xcode를 한 번 열어 초기 설정을 끝내 주세요"
+    booted = [l.strip().split(" (")[0] for l in out.splitlines() if "(Booted)" in l]
+    if booted:
+        return name, "ok", f"켜짐: {', '.join(booted)}"
+    return name, "warn", "켜진 시뮬레이터 없음 → open -a Simulator 로 켜 주세요"
 
 
 def run_suite(suite, suite_dir, on_result=None):
