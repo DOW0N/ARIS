@@ -173,6 +173,7 @@ python excel_tc.py --convert TC.xlsx
 ## 앱(Android) TC
 준비: 에뮬레이터(또는 USB 폰) 켜기 → 터미널에서 `appium` 실행 → `python web.py`
 - '설정' 시트: `앱 패키지`, `앱 시작 화면`, `기기 이름`(adb devices에 나오는 이름), `앱 파일`(.apk, 선택), `앱 초기화`(기본 Y: TC마다 앱 데이터를 지워 비로그인 상태로 시작)
+- Safari(v0.6): '설정' 시트에 `브라우저`=Safari 를 적으면 Safari 엔진(WebKit)으로 웹 TC를 실행합니다. Chrome(기본)·Firefox도 가능. 처음 한 번 `python -m playwright install webkit`
 - iOS(v0.6, Mac 전용): '설정' 시트에 `플랫폼`=iOS, `번들 ID`, `OS 버전`, `기기 이름`(시뮬레이터 이름)을 적으면 XCUITest로 실행합니다. 같은 키워드(클릭·입력·보임·스와이프·앱재시작)를 그대로 씁니다
 - 대상은 웹처럼 **화면 글자**로 씁니다: `클릭 | Login`, `입력 | Username | bob@example.com`. 글자·접근성 설명·입력칸 안내 문구 순으로 찾고, 안 되면 `~접근성ID`, `id=리소스ID`, `xpath=`를 씁니다.
 - 앱 전용 키워드: `스크롤 | 문구`(나올 때까지 넘김), `스와이프 | 위/아래/왼쪽/오른쪽`, `키보드닫기`, `앱재시작`, `뒤로`

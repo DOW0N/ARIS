@@ -790,9 +790,16 @@ ws.append(["TC ID", "유형", "테스트 절차", "기대 결과"]); ws.append([
 st = wb.create_sheet("설정"); st.append(["항목", "값"])
 for r in [["플랫폼", "iOS"], ["번들 ID", "com.saucelabs.mydemo.app.ios"], ["OS 버전", "18.2"]]:
     st.append(r)
+st.append(["브라우저", "Safari"])
 wb.save("app_tc_ios.xlsx")
 assert excel_tc.parse("app_tc_ios.xlsx")[0]["app"]["capabilities"] == {"platformName": "iOS", "appium:bundleId": "com.saucelabs.mydemo.app.ios",
                                                                       "appium:platformVersion": "18.2"}
+assert excel_tc.parse("app_tc_ios.xlsx")[0]["web"]["browser"] == "webkit"
+st.append(["브라우저", "IE"]); wb.save("app_tc_bad.xlsx")
+try:
+    excel_tc.parse("app_tc_bad.xlsx"); raise AssertionError("잘못된 브라우저 이름은 막아야 함")
+except ValueError as e:
+    assert "Chrome / Safari / Firefox" in str(e)
 # 웹에서 앱 TC를 올렸는데 Appium이 꺼져 있으면 '오류'가 아닌 '환경 확인 필요(blocked)'로 보류
 with open("app_tc.xlsx", "rb") as f:
     bid = client.post("/api/runs", data={"file": (f, "app_tc.xlsx")}).get_json()["id"]

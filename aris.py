@@ -147,7 +147,8 @@ def run_web(case, cfg, ctx):
 
     if "browser" not in ctx:  # 브라우저는 한 번만 띄우고 케이스마다 새 세션
         ctx["pw"] = sync_playwright().start()
-        ctx["browser"] = ctx["pw"].chromium.launch(headless=cfg.get("headless", True))
+        engine = getattr(ctx["pw"], cfg.get("browser", "chromium"))  # webkit = Safari 엔진
+        ctx["browser"] = engine.launch(headless=cfg.get("headless", True))
         probe = ctx["browser"].new_page()  # 화면 없는 실행은 브라우저 이름에 'HeadlessChrome'이 붙어 봇으로 차단하는 사이트가 있음
         ctx["ua"] = probe.evaluate("navigator.userAgent").replace("HeadlessChrome", "Chrome")
         probe.close()
@@ -817,6 +818,17 @@ def check_env(server=APPIUM_SERVER):
         add("브라우저 (웹 TC)", "ok", f"Chromium {version} 실행 가능")
     except Exception as e:
         add("브라우저 (웹 TC)", "fail", f"브라우저를 열지 못함: {str(e).splitlines()[0][:120]}")
+
+    if sys.platform == "darwin":  # Safari 검증은 Mac에서 WebKit(Safari 엔진)으로
+        try:
+            from playwright.sync_api import sync_playwright
+            with sync_playwright() as p:
+                b = p.webkit.launch()
+                version = b.version
+                b.close()
+            add("Safari (웹 TC)", "ok", f"WebKit {version} 실행 가능")
+        except Exception:
+            add("Safari (웹 TC)", "warn", "WebKit이 없음 → 터미널에서 python -m playwright install webkit 을 실행하세요")
 
     if appium_up(server):
         add("Appium (앱 TC)", "ok", f"{server} 응답함")

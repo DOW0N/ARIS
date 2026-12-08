@@ -39,6 +39,8 @@ SETTINGS = {"API 주소": ("api", "base_url"), "웹 주소": ("web", "base_url")
 APP_SETTINGS = {"앱 파일": "appium:app", "앱 패키지": "appium:appPackage", "앱 시작 화면": "appium:appActivity",
                 "기기 이름": "appium:deviceName", "번들 ID": "appium:bundleId", "OS 버전": "appium:platformVersion",
                 "플랫폼": "platformName", "기기 UDID": "appium:udid"}  # 쉬운 이름 → Appium 설정 이름
+BROWSERS = {"chrome": "chromium", "크롬": "chromium", "chromium": "chromium",
+            "safari": "webkit", "사파리": "webkit", "webkit": "webkit", "firefox": "firefox", "파이어폭스": "firefox"}
 WAITS = {"페이지 로딩 대기(초)": "nav_timeout_ms", "판정 대기(초)": "timeout_ms", "TC 간 대기(초)": "case_delay_ms"}
 FILLS = {"PASS": PatternFill("solid", fgColor="C6EFCE"), "FAIL": PatternFill("solid", fgColor="FFC7CE"),
          "작성 오류": PatternFill("solid", fgColor="FFEDD5"), "미실행": PatternFill("solid", fgColor="E7E6E6"),
@@ -268,6 +270,11 @@ def parse(path, suite_dir=None):
             suite["app"]["capabilities"][APP_SETTINGS[key]] = val
         elif key == "앱 초기화":  # Y(기본): TC마다 앱 데이터를 지워 비로그인 상태로 시작
             suite["app"]["capabilities"]["appium:noReset"] = val.upper() == "N"
+        elif key == "브라우저":
+            engine = BROWSERS.get(val.strip().lower())
+            if not engine:
+                raise ValueError(f"설정 '브라우저'는 Chrome / Safari / Firefox 중 하나여야 해요: {val}")
+            suite["web"]["browser"] = engine
         elif key == "브라우저 화면 표시":
             suite["web"]["headless"] = val.upper() != "Y"
         else:  # 그 외 항목은 앱(Appium) capability로 전달
