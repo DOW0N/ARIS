@@ -664,7 +664,7 @@ function envHtml() {
     return `<li><span class="chip ${cls}">${label}</span><b>${esc(it.name)}</b><span class="d">${esc(it.detail)}</span></li>`;
   }).join("")}</ul>` : "";
   return `<section class="panel"><h2>환경 점검</h2><div class="env">
-    <div class="env-head"><p>실행 전에 Jira · 브라우저 · Appium · Android 기기가 준비됐는지 한 번에 확인해요. 앱 TC는 Appium이 꺼져 있으면 실행 전에 멈춰요.</p>
+    <div class="env-head"><p>실행 전에 Jira · 브라우저 · Appium · Android·iOS 기기가 준비됐는지 한 번에 확인해요. 앱 TC는 Appium이 꺼져 있으면 실행 전에 멈춰요.</p>
     <button class="btn navy" id="env-run" type="button" ${envBusy ? 'aria-disabled="true"' : ""}>${envBusy ? "점검 중… (최대 20초)" : envItems ? "다시 점검" : "지금 점검"}</button></div>
     <div aria-live="polite">${list}</div></div></section>`;
 }

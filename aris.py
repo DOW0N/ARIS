@@ -856,7 +856,7 @@ def ios_sim_status():
     booted = [l.strip().split(" (")[0] for l in out.splitlines() if "(Booted)" in l]
     if booted:
         return name, "ok", f"켜짐: {', '.join(booted)}"
-    return name, "warn", "켜진 시뮬레이터 없음 → open -a Simulator 로 켜 주세요"
+    return name, "warn", "켜진 시뮬레이터 없음 → 터미널에서 xcrun simctl list devices available 로 iPhone을 고른 뒤 xcrun simctl boot \"iPhone 이름\" 으로 켜 주세요"
 
 
 def run_suite(suite, suite_dir, on_result=None):
