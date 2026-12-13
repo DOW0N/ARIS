@@ -762,6 +762,9 @@ class IOSDriver(FakeDriver):
             <n label="Products" displayed="{'true' if self.screen == 'home' else 'false'}"/></r>"""
     def terminate_app(self, b): self.calls.append(("terminate", b))
     def activate_app(self, b): self.calls.append(("activate", b))
+    def execute_script(self, name, args):
+        if "bundleId" in args: self.calls.append((name, args["bundleId"]))
+        else: super().execute_script(name, args)
 ios_cfg = {"capabilities": {"platformName": "iOS", "appium:bundleId": "com.saucelabs.mydemo.app.ios"}}
 caps = aris.app_caps(ios_cfg)
 assert caps["appium:automationName"] == "XCUITest" and "appium:autoGrantPermissions" not in caps, caps
@@ -772,6 +775,10 @@ assert not errs, errs
 assert ("mobile: swipe", "up") in drv.calls and ("terminate", "com.saucelabs.mydemo.app.ios") in drv.calls, drv.calls
 errs, _, _ = aris.app_steps(app_case("I2", "앱재시작"), {"capabilities": {"platformName": "iOS"}}, IOSDriver())
 assert errs and "번들 ID" in errs[0], errs
+drv = IOSDriver(); aris.reset_ios(drv, ios_cfg)
+assert drv.calls == [("mobile: clearApp", "com.saucelabs.mydemo.app.ios"), ("activate", "com.saucelabs.mydemo.app.ios")], drv.calls
+drv = IOSDriver(); aris.reset_ios(drv, {"capabilities": {**ios_cfg["capabilities"], "appium:noReset": True}})
+assert not drv.calls  # 앱 초기화 N이면 그대로 둠
 name, state, _ = aris.ios_sim_status()
 assert state in ("ok", "warn") and "iOS" in name
 

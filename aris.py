@@ -590,6 +590,19 @@ def app_steps(case, cfg, driver):
     return (errors, *rest)
 
 
+def reset_ios(driver, cfg):
+    """iOS는 noReset=False여도 설치된 앱의 데이터가 남는다 → 시뮬레이터에서 앱 데이터를 지우고 다시 켠다."""
+    caps = cfg.get("capabilities", {})
+    bundle = caps.get("appium:bundleId")
+    if not (is_ios(cfg) and bundle and not caps.get("appium:noReset")):
+        return
+    try:
+        driver.execute_script("mobile: clearApp", {"bundleId": bundle})
+    except Exception:
+        pass  # 실기기 등 clearApp 미지원: 초기화 없이 진행 (로그인 상태가 남을 수 있음)
+    driver.activate_app(bundle)
+
+
 def run_app(case, cfg, ctx):
     from appium import webdriver
     from appium.options.common import AppiumOptions
@@ -602,6 +615,7 @@ def run_app(case, cfg, ctx):
         return [f"Appium 연결 실패: {str(e).splitlines()[0]} (Appium 서버와 에뮬레이터가 켜져 있는지 확인하세요)"], "", None
     driver.implicitly_wait(cfg.get("timeout_ms", 5000) / 1000)
     try:
+        reset_ios(driver, cfg)
         return app_steps(case, cfg, driver)
     finally:
         driver.quit()
