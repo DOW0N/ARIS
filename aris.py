@@ -183,9 +183,16 @@ def web_ios_steps(case, cfg, driver):
     def body():
         return driver.execute_script("return document.body ? document.body.innerText : ''") or ""
 
+    cleared = set()
+
     def do(action, arg, step):
         if action == "goto":
             driver.get(base + arg if arg.startswith("/") else arg)
+            origin = driver.execute_script("return location.origin")
+            if origin not in cleared:  # Safari는 세션이 바뀌어도 사이트 저장소(장바구니 등)가 남음 → 사이트마다 처음 한 번 비우고 새로고침
+                cleared.add(origin)
+                driver.execute_script("localStorage.clear(); sessionStorage.clear();")
+                driver.refresh()
         elif action == "click":
             one(arg).click()
         elif action == "fill":

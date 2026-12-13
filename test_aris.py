@@ -802,13 +802,19 @@ class FakeSafari:
         if by == "css selector":
             return [e for e in self.els if e.css == value.split(" ")[-1].split(":")[0]]
         return [e for e in self.els if e.text and f"'{e.text}'" in value]
+    def refresh(self): self.refreshed = getattr(self, "refreshed", 0) + 1
     def execute_script(self, js, *args):
         if "innerText" in js: return self.text
+        if "location.origin" in js: return "https://www.saucedemo.com"
+        if "localStorage.clear" in js: self.storage_cleared = getattr(self, "storage_cleared", 0) + 1; return None
         self.selected = args[1]; return args[1] in ("Price (low to high)",)
     def get_screenshot_as_file(self, path): pass
 web_ios = {"base_url": "https://www.saucedemo.com", "timeout_ms": 300}
 def web_case(cid, lines_):
     return {"id": cid, "name": cid, "steps": excel_tc.parse_ui("web", [l.split(" | ") for l in lines_.splitlines()])}
+drv = FakeSafari()
+errs, _, _ = aris.web_ios_steps(web_case("S0", "이동 | /\n이동 | /inventory.html"), web_ios, drv)
+assert not errs and drv.storage_cleared == 1 and drv.refreshed == 1, errs  # 이전 TC의 장바구니 등 저장소는 처음 한 번만 비움
 errs, _, _ = aris.web_ios_steps(web_case("S1", "이동 | /\n제목 | Swag Labs\n입력 | #user-name | standard_user\n클릭 | #login-button\n"
     "주소 | inventory.html\n확인 | Products\n선택 | .sort | Price (low to high)\n존재 | .name:text-is(\"Sauce Labs Onesie\")\n클릭 | Sauce Labs Backpack"),
     web_ios, FakeSafari())
