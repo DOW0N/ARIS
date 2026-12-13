@@ -806,6 +806,7 @@ class FakeSafari:
     def execute_script(self, js, *args):
         if "innerText" in js: return self.text
         if "location.origin" in js: return "https://www.saucedemo.com"
+        if "readyState" in js: return "complete"
         if "localStorage.clear" in js: self.storage_cleared = getattr(self, "storage_cleared", 0) + 1; return None
         self.selected = args[1]; return args[1] in ("Price (low to high)",)
     def get_screenshot_as_file(self, path): pass
@@ -814,11 +815,20 @@ def web_case(cid, lines_):
     return {"id": cid, "name": cid, "steps": excel_tc.parse_ui("web", [l.split(" | ") for l in lines_.splitlines()])}
 drv = FakeSafari()
 errs, _, _ = aris.web_ios_steps(web_case("S0", "이동 | /\n이동 | /inventory.html"), web_ios, drv)
-assert not errs and drv.storage_cleared == 1 and drv.refreshed == 1, errs  # 이전 TC의 장바구니 등 저장소는 처음 한 번만 비움
+assert not errs and drv.storage_cleared == 1, errs  # 이전 TC의 장바구니 등 저장소는 처음 한 번만 비움
 errs, _, _ = aris.web_ios_steps(web_case("S1", "이동 | /\n제목 | Swag Labs\n입력 | #user-name | standard_user\n클릭 | #login-button\n"
     "주소 | inventory.html\n확인 | Products\n선택 | .sort | Price (low to high)\n존재 | .name:text-is(\"Sauce Labs Onesie\")\n클릭 | Sauce Labs Backpack"),
     web_ios, FakeSafari())
 assert not errs, errs
+class StaleError(Exception): pass
+drv = FakeSafari(); flaky = drv.els[2]; tries = []
+def stale_once():
+    tries.append(1)
+    if len(tries) == 1: raise StaleError("Element does not exist in cache")
+    drv.login()
+flaky.on_click = stale_once
+errs, _, _ = aris.web_ios_steps(web_case("S1b", "이동 | /\n입력 | #user-name | standard_user\n클릭 | #login-button\n확인 | Products"), web_ios, drv)
+assert not errs and len(tries) == 2, (errs, tries)
 errs, _, _ = aris.web_ios_steps(web_case("S2", "이동 | /\n입력 | #user-name | wrong\n클릭 | #login-button\n확인 | Products"), web_ios, FakeSafari())
 assert errs and "4단계" in errs[0] and "Products" in errs[0], errs
 errs, _, _ = aris.web_ios_steps(web_case("S3", "이동 | /\n존재 | .name:text-is(\"없는 상품\")"), web_ios, FakeSafari())

@@ -176,35 +176,55 @@ def web_ios_steps(case, cfg, driver):
                                                   f"or @aria-label={t}]")
         return [e for e in found if text_is is None or e.text.strip() == text_is]
 
+    def visible(arg):
+        try:
+            return next((e for e in query(arg) if e.is_displayed()), None)
+        except Exception:  # 페이지가 바뀌는 중이면 찾은 요소가 사라짐(stale) → 다시 찾기
+            return None
+
     def one(arg):
-        return wait_until(lambda: next((e for e in query(arg) if e.is_displayed()), None),
-                          f"'{arg}'를 화면에서 찾지 못함 (현재 페이지: {driver.current_url})")
+        return wait_until(lambda: visible(arg), f"'{arg}'를 화면에서 찾지 못함 (현재 페이지: {driver.current_url})")
+
+    def on(arg, fn):
+        """요소를 찾아 동작. 화면이 다시 그려져 요소가 바뀌었으면(stale) 한 번 더 찾아서 시도."""
+        try:
+            return fn(one(arg))
+        except Exception as e:
+            if "stale" not in type(e).__name__.lower() and "cache" not in str(e):
+                raise
+            return fn(one(arg))
+
+    def loaded():
+        wait_until(lambda: driver.execute_script("return document.readyState") == "complete", "페이지 로딩이 끝나지 않음")
 
     def body():
-        return driver.execute_script("return document.body ? document.body.innerText : ''") or ""
+        try:
+            return driver.execute_script("return document.body ? document.body.innerText : ''") or ""
+        except Exception:  # 페이지 이동 중: 다음 확인 때 다시 읽음
+            return ""
 
     cleared = set()
 
     def do(action, arg, step):
         if action == "goto":
-            driver.get(base + arg if arg.startswith("/") else arg)
+            url = base + arg if arg.startswith("/") else arg
+            driver.get(url)
             origin = driver.execute_script("return location.origin")
-            if origin not in cleared:  # Safari는 세션이 바뀌어도 사이트 저장소(장바구니 등)가 남음 → 사이트마다 처음 한 번 비우고 새로고침
+            if origin not in cleared:  # Safari는 세션이 바뀌어도 사이트 저장소(장바구니 등)가 남음 → 사이트마다 처음 한 번 비우고 다시 열기
                 cleared.add(origin)
                 driver.execute_script("localStorage.clear(); sessionStorage.clear();")
-                driver.refresh()
+                driver.get(url)
+            loaded()
         elif action == "click":
-            one(arg).click()
+            on(arg, lambda el: el.click())
         elif action == "fill":
-            el = one(arg)
-            el.clear()
-            el.send_keys(step.get("text", ""))
+            on(arg, lambda el: (el.clear(), el.send_keys(step.get("text", ""))))
         elif action == "select":
             # iOS는 목록이 기기 선택창으로 떠서 직접 누를 수 없음 → 항목 글자로 값을 바꾸고 change 이벤트를 보냄
             ok = driver.execute_script(
                 "const s=arguments[0], o=[...s.options].find(o=>o.text.trim()===arguments[1]);"
                 "if(!o) return false; s.value=o.value; s.dispatchEvent(new Event('change',{bubbles:true})); return true;",
-                one(arg), str(step["text"]))
+                one(arg), str(step["text"]))  # 선택은 스크립트 한 번이라 stale 영향 없음
             if not ok:
                 raise AssertionError(f"'{arg}' 목록에 '{step['text']}' 항목이 없음")
         elif action in ("expect_text", "expect_visible"):
