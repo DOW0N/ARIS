@@ -59,6 +59,11 @@ QA 실무에서 매번 반복되던 **실행 → 결과 옮겨 적기 → 이슈
 | ![QA-112](docs/images/qa112.png) | ![SL-016](docs/images/safari_sl016.png) |
 
 - **Safari SL-016**: ARIS는 "주문 완료 버튼을 못 찾음"이라는 *증상*을 기록했고, 실패 화면에서 성(Last Name) 입력값이 이름 칸을 덮어쓰는 *원인*을 사람이 확정했습니다.
+| iPhone Safari 15/16 (시뮬레이터) | iPhone Safari SL-016: 같은 결함 재현 | 실행 기록: 3/16 → 15/16 |
+|---|---|---|
+| ![iPhone Safari](docs/images/iphone_safari1516.png) | ![SL-016](docs/images/iphone_safari_sl016.png) | ![기록](docs/images/iphone_safari_history.png) |
+
+- **같은 결함, 다른 증상**: PC Safari에서는 이름 칸에 성 "Kim"이 통째로 들어갔고, iPhone Safari에서는 마지막 글자 "m"만 남았습니다. 성 입력이 이름 칸을 덮어쓰는 같은 결함이 입력 방식에 따라 다르게 보이는 것을 확인했습니다.
 - **iPhone Safari 11/16 → 15/16**: 실패 5건이 모두 '장바구니 담기 버튼 없음'이었는데, 원인은 결함이 아니라 *이전 TC의 장바구니가 Safari 저장소에 남은 것*(환경)이었습니다. TC마다 사이트 저장소를 비우도록 도구를 고쳐 TC 수정 없이 통과시켰습니다.
 - **막혔던 것과 해결**: 공개된 iOS 데모 앱 파일이 인텔 전용이라 M1 시뮬레이터에서 실행되지 않아, 소스를 받아 arm64용으로 직접 빌드했습니다.
 
