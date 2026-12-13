@@ -260,13 +260,18 @@ def run_web_ios(case, cfg, ctx):
     dev = ios.get("capabilities", {})
     caps = {"platformName": "iOS", "appium:automationName": "XCUITest", "browserName": "Safari",
             "appium:newCommandTimeout": 300,
+            "appium:webviewConnectTimeout": 20000,  # 시뮬레이터 Safari가 늦게 잡히는 경우가 있어 기본 5초보다 넉넉히
             **{k: dev[k] for k in ("appium:udid", "appium:deviceName", "appium:platformVersion") if dev.get(k)}}
     opts = AppiumOptions()
     opts.load_capabilities(caps)
-    try:  # 케이스마다 새 세션
-        driver = webdriver.Remote(ios.get("server") or APPIUM_SERVER, options=opts)
-    except Exception as e:
-        return [f"Appium 연결 실패: {str(e).splitlines()[0]} (Appium 서버와 시뮬레이터가 켜져 있는지 확인하세요)"], "", None
+    for attempt in (1, 2):  # 케이스마다 새 세션. Safari 연결이 가끔 늦어 한 번은 다시 시도
+        try:
+            driver = webdriver.Remote(ios.get("server") or APPIUM_SERVER, options=opts)
+            break
+        except Exception as e:
+            if attempt == 2:
+                return [f"Appium 연결 실패: {str(e).splitlines()[0]} (Appium 서버와 시뮬레이터가 켜져 있는지 확인하세요)"], "", None
+            time.sleep(3)
     try:
         driver.delete_all_cookies()  # 이전 TC의 로그인 쿠키가 남지 않게
         return web_ios_steps(case, cfg, driver)
