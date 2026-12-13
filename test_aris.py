@@ -779,6 +779,57 @@ drv = IOSDriver(); aris.reset_ios(drv, ios_cfg)
 assert drv.calls == [("mobile: clearApp", "com.saucelabs.mydemo.app.ios"), ("activate", "com.saucelabs.mydemo.app.ios")], drv.calls
 drv = IOSDriver(); aris.reset_ios(drv, {"capabilities": {**ios_cfg["capabilities"], "appium:noReset": True}})
 assert not drv.calls  # 앱 초기화 N이면 그대로 둠
+# iPhone Safari(Appium) 웹 실행: 선택자·문구 찾기, 입력, 클릭, 주소·제목·문구 판정, :text-is, 목록 선택
+class El:
+    def __init__(self, drv, css, text="", on_click=None):
+        self.drv, self.css, self.text, self.on_click, self.typed = drv, css, text, on_click, ""
+    def is_displayed(self): return True
+    def click(self): self.on_click and self.on_click()
+    def clear(self): self.typed = ""
+    def send_keys(self, v): self.typed += v
+class FakeSafari:
+    def __init__(self):
+        self.current_url, self.title, self.text, self.selected = "", "", "", None
+        self.els = [El(self, "#user-name"), El(self, "#password"),
+                    El(self, "#login-button", on_click=self.login), El(self, ".sort"),
+                    El(self, ".name", "Sauce Labs Onesie"), El(self, ".name", "Sauce Labs Backpack")]
+    def login(self):
+        ok = self.els[0].typed == "standard_user"
+        self.current_url += "inventory.html" if ok else ""
+        self.text = "Products" if ok else "Epic sadface: Username and password do not match"
+    def get(self, url): self.current_url, self.title, self.text = url, "Swag Labs", "Login"
+    def find_elements(self, by, value):
+        if by == "css selector":
+            return [e for e in self.els if e.css == value.split(" ")[-1].split(":")[0]]
+        return [e for e in self.els if e.text and f"'{e.text}'" in value]
+    def execute_script(self, js, *args):
+        if "innerText" in js: return self.text
+        self.selected = args[1]; return args[1] in ("Price (low to high)",)
+    def get_screenshot_as_file(self, path): pass
+web_ios = {"base_url": "https://www.saucedemo.com", "timeout_ms": 300}
+def web_case(cid, lines_):
+    return {"id": cid, "name": cid, "steps": excel_tc.parse_ui("web", [l.split(" | ") for l in lines_.splitlines()])}
+errs, _, _ = aris.web_ios_steps(web_case("S1", "이동 | /\n제목 | Swag Labs\n입력 | #user-name | standard_user\n클릭 | #login-button\n"
+    "주소 | inventory.html\n확인 | Products\n선택 | .sort | Price (low to high)\n존재 | .name:text-is(\"Sauce Labs Onesie\")\n클릭 | Sauce Labs Backpack"),
+    web_ios, FakeSafari())
+assert not errs, errs
+errs, _, _ = aris.web_ios_steps(web_case("S2", "이동 | /\n입력 | #user-name | wrong\n클릭 | #login-button\n확인 | Products"), web_ios, FakeSafari())
+assert errs and "4단계" in errs[0] and "Products" in errs[0], errs
+errs, _, _ = aris.web_ios_steps(web_case("S3", "이동 | /\n존재 | .name:text-is(\"없는 상품\")"), web_ios, FakeSafari())
+assert errs and "찾지 못함" in errs[0], errs
+errs, _, _ = aris.web_ios_steps(web_case("S4", "이동 | /\n선택 | .sort | 없는 항목"), web_ios, FakeSafari())
+assert errs and "항목이 없음" in errs[0], errs
+errs, _, _ = aris.web_ios_steps(web_case("S5", "이동 | /\n올리기 | 메뉴"), web_ios, FakeSafari())
+assert errs and "지원하지 않음" in errs[0], errs
+wb = Workbook(); ws = wb.active
+ws.append(["TC ID", "유형", "테스트 절차", "기대 결과"]); ws.append(["W1", "웹", "이동 | /", "제목 | Swag Labs"])
+st = wb.create_sheet("설정"); st.append(["항목", "값"])
+for r in [["브라우저", "iPhone Safari"], ["기기 UDID", "ABC"], ["Appium 서버", "http://127.0.0.1:4723"]]:
+    st.append(r)
+wb.save("web_ios_tc.xlsx")
+w = excel_tc.parse("web_ios_tc.xlsx")[0]["web"]
+assert w["browser"] == "ios-safari" and w["ios"]["capabilities"]["appium:udid"] == "ABC" and w["ios"]["server"], w
+
 name, state, _ = aris.ios_sim_status()
 assert state in ("ok", "warn") and "iOS" in name
 

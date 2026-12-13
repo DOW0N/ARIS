@@ -142,7 +142,114 @@ def josa(word, batchim, plain):
     return batchim if "가" <= c <= "힣" and (ord(c) - 0xAC00) % 28 else plain
 
 
+def web_ios_steps(case, cfg, driver):
+    """iPhone 시뮬레이터 안 Safari에서 웹 TC 실행 (Appium = WebDriver). 웹 키워드 중 자주 쓰는 것만 지원."""
+    base = cfg.get("base_url", "").rstrip("/")
+    timeout = cfg.get("timeout_ms", 5000) / 1000
+
+    def wait_until(check, what):
+        end = time.time() + timeout
+        while True:
+            got = check()
+            if got:
+                return got
+            if time.time() > end:
+                raise AssertionError(what)
+            time.sleep(0.3)
+
+    def query(arg):
+        """선택자(#id, .class, css=, xpath=, //)나 화면 문구 → 요소 목록. Playwright 전용 :text-is("..")도 지원."""
+        text_is = None
+        m = re.search(r':text-is\("(.*)"\)$', arg)
+        if m:
+            arg, text_is = arg[:m.start()], m[1]
+        if arg.startswith(("xpath=", "//")):
+            found = driver.find_elements("xpath", arg.removeprefix("xpath="))
+        elif arg.startswith("text="):
+            t = xlit(arg[5:])
+            found = driver.find_elements("xpath", f"//*[normalize-space(.)={t}]")
+        elif re.match(r"[#.\[]|css=", arg) or re.split(r"[\s#.\[:>]", arg, maxsplit=1)[0].lower() in HTML_TAGS:
+            found = driver.find_elements("css selector", arg.removeprefix("css="))
+        else:  # 화면 문구: 글자·버튼 값·안내 문구가 같은 것
+            t = xlit(arg)
+            found = driver.find_elements("xpath", f"//*[normalize-space(text())={t} or @value={t} or @placeholder={t} "
+                                                  f"or @aria-label={t}]")
+        return [e for e in found if text_is is None or e.text.strip() == text_is]
+
+    def one(arg):
+        return wait_until(lambda: next((e for e in query(arg) if e.is_displayed()), None),
+                          f"'{arg}'를 화면에서 찾지 못함 (현재 페이지: {driver.current_url})")
+
+    def body():
+        return driver.execute_script("return document.body ? document.body.innerText : ''") or ""
+
+    def do(action, arg, step):
+        if action == "goto":
+            driver.get(base + arg if arg.startswith("/") else arg)
+        elif action == "click":
+            one(arg).click()
+        elif action == "fill":
+            el = one(arg)
+            el.clear()
+            el.send_keys(step.get("text", ""))
+        elif action == "select":
+            # iOS는 목록이 기기 선택창으로 떠서 직접 누를 수 없음 → 항목 글자로 값을 바꾸고 change 이벤트를 보냄
+            ok = driver.execute_script(
+                "const s=arguments[0], o=[...s.options].find(o=>o.text.trim()===arguments[1]);"
+                "if(!o) return false; s.value=o.value; s.dispatchEvent(new Event('change',{bubbles:true})); return true;",
+                one(arg), str(step["text"]))
+            if not ok:
+                raise AssertionError(f"'{arg}' 목록에 '{step['text']}' 항목이 없음")
+        elif action in ("expect_text", "expect_visible"):
+            wait_until(lambda: arg in body(), f"'{arg}'가 화면에 없음")
+        elif action == "expect_hidden":
+            wait_until(lambda: arg not in body(), f"'{arg}'가 아직 화면에 보임")
+        elif action == "expect_exists":
+            one(arg)
+        elif action == "expect_absent":
+            if query(arg):
+                raise AssertionError(f"'{arg}'가 {len(query(arg))}개 있음 (없어야 함)")
+        elif action == "expect_url":
+            wait_until(lambda: arg in driver.current_url, f"주소에 '{arg}'가 없음 (현재: {driver.current_url})")
+        elif action == "expect_title":
+            wait_until(lambda: arg in driver.title, f"제목에 '{arg}'가 없음 (현재: {driver.title})")
+        elif action == "back":
+            driver.back()
+        elif action == "reload":
+            driver.refresh()
+        elif action == "wait":
+            time.sleep(float(arg))
+        else:
+            raise ValueError(f"iPhone Safari에서는 아직 '{ACTION_KO.get(action, action)}' 키워드를 지원하지 않음")
+
+    return run_steps(case, do, driver.get_screenshot_as_file, cfg.get("pass_shot", False))
+
+
+def run_web_ios(case, cfg, ctx):
+    from appium import webdriver
+    from appium.options.common import AppiumOptions
+
+    ios = cfg.get("ios", {})
+    dev = ios.get("capabilities", {})
+    caps = {"platformName": "iOS", "appium:automationName": "XCUITest", "browserName": "Safari",
+            "appium:newCommandTimeout": 300,
+            **{k: dev[k] for k in ("appium:udid", "appium:deviceName", "appium:platformVersion") if dev.get(k)}}
+    opts = AppiumOptions()
+    opts.load_capabilities(caps)
+    try:  # 케이스마다 새 세션
+        driver = webdriver.Remote(ios.get("server") or APPIUM_SERVER, options=opts)
+    except Exception as e:
+        return [f"Appium 연결 실패: {str(e).splitlines()[0]} (Appium 서버와 시뮬레이터가 켜져 있는지 확인하세요)"], "", None
+    try:
+        driver.delete_all_cookies()  # 이전 TC의 로그인 쿠키가 남지 않게
+        return web_ios_steps(case, cfg, driver)
+    finally:
+        driver.quit()
+
+
 def run_web(case, cfg, ctx):
+    if cfg.get("browser") == "ios-safari":
+        return run_web_ios(case, cfg, ctx)
     from playwright.sync_api import Error as PlaywrightError, expect, sync_playwright
 
     if "browser" not in ctx:  # 브라우저는 한 번만 띄우고 케이스마다 새 세션
@@ -890,7 +997,8 @@ def run_suite(suite, suite_dir, on_result=None):
     on_result(result)는 케이스 하나가 끝날 때마다 호출된다(웹 화면 진행률용)."""
     ctx = {"suite_dir": suite_dir}
     server = suite.get("app", {}).get("server", APPIUM_SERVER)
-    if any(c.get("type") == "app" for c in suite["cases"]) and not appium_up(server):
+    needs_appium = any(c.get("type") == "app" for c in suite["cases"]) or suite.get("web", {}).get("browser") == "ios-safari"
+    if needs_appium and not appium_up(server):
         # 꺼진 채로 돌리면 모든 앱 TC가 연결 실패로 끝나므로 시작 전에 멈춘다
         raise EnvError(f"Appium 서버({server})가 응답하지 않아 실행하지 않았어요. 터미널에서 appium을 켠 뒤 다시 실행하세요")
     project = os.environ.get("JIRA_PROJECT", "DEMO")

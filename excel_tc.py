@@ -39,7 +39,8 @@ SETTINGS = {"API 주소": ("api", "base_url"), "웹 주소": ("web", "base_url")
 APP_SETTINGS = {"앱 파일": "appium:app", "앱 패키지": "appium:appPackage", "앱 시작 화면": "appium:appActivity",
                 "기기 이름": "appium:deviceName", "번들 ID": "appium:bundleId", "OS 버전": "appium:platformVersion",
                 "플랫폼": "platformName", "기기 UDID": "appium:udid"}  # 쉬운 이름 → Appium 설정 이름
-BROWSERS = {"chrome": "chromium", "크롬": "chromium", "chromium": "chromium",
+BROWSERS = {"iphone safari": "ios-safari", "아이폰 사파리": "ios-safari", "ios safari": "ios-safari",
+            "chrome": "chromium", "크롬": "chromium", "chromium": "chromium",
             "safari": "webkit", "사파리": "webkit", "webkit": "webkit", "firefox": "firefox", "파이어폭스": "firefox"}
 WAITS = {"페이지 로딩 대기(초)": "nav_timeout_ms", "판정 대기(초)": "timeout_ms", "TC 간 대기(초)": "case_delay_ms"}
 FILLS = {"PASS": PatternFill("solid", fgColor="C6EFCE"), "FAIL": PatternFill("solid", fgColor="FFC7CE"),
@@ -273,12 +274,14 @@ def parse(path, suite_dir=None):
         elif key == "브라우저":
             engine = BROWSERS.get(val.strip().lower())
             if not engine:
-                raise ValueError(f"설정 '브라우저'는 Chrome / Safari / Firefox 중 하나여야 해요: {val}")
+                raise ValueError(f"설정 '브라우저'는 Chrome / Safari / Firefox / iPhone Safari 중 하나여야 해요: {val}")
             suite["web"]["browser"] = engine
         elif key == "브라우저 화면 표시":
             suite["web"]["headless"] = val.upper() != "Y"
         else:  # 그 외 항목은 앱(Appium) capability로 전달
             suite["app"]["capabilities"][key] = value(val)
+    if suite["web"].get("browser") == "ios-safari":  # 시뮬레이터 Safari는 Appium으로 연다: 기기 설정(UDID 등)을 웹에도 넘김
+        suite["web"]["ios"] = {"server": suite["app"].get("server"), "capabilities": dict(suite["app"]["capabilities"])}
     variables = read_pairs(wb, "변수")
     commons = read_pairs(wb, "공통단계")
     secrets = [v for k, v in variables.items() if v and any(h in k.lower() for h in SECRET_HINTS)]
