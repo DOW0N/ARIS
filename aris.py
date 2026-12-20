@@ -777,7 +777,12 @@ def run_script(case, cfg, ctx):
     return [], "", None
 
 
-RUNNERS = {"api": run_api, "web": run_web, "app": run_app, "script": run_script}
+def run_voice(case, cfg, ctx):
+    import voice  # 음성 TC가 있을 때만 TTS/STT 패키지를 불러온다
+    return voice.run_voice(case, cfg, ctx)
+
+
+RUNNERS = {"api": run_api, "web": run_web, "app": run_app, "script": run_script, "voice": run_voice}
 
 
 # ---------------- Jira ----------------
@@ -983,6 +988,12 @@ def check_env(server=APPIUM_SERVER):
         except Exception:
             add("Safari (웹 TC)", "warn", "WebKit이 없음 → 터미널에서 python -m playwright install webkit 을 실행하세요")
 
+    missing = [m for m in ("pyttsx3", "faster_whisper") if importlib.util.find_spec(m) is None]
+    if missing:
+        add("음성 (음성 TC)", "warn", f"{', '.join(missing)} 없음 → 터미널에서 pip install pyttsx3 faster-whisper 를 실행하세요")
+    else:
+        add("음성 (음성 TC)", "ok", "음성 합성(pyttsx3) · 인식(faster-whisper) 설치됨")
+
     if appium_up(server):
         add("Appium (앱 TC)", "ok", f"{server} 응답함")
     else:
@@ -1041,7 +1052,7 @@ def run_suite(suite, suite_dir, on_result=None):
         for case in suite["cases"]:
             kind = case.get("type", "api")
             if kind not in RUNNERS:  # 케이스 작성 오류는 제품 버그가 아니므로 Jira에 올리지 않음
-                errors, evidence, shot = [f"알 수 없는 type: {kind} (api/web/app/script)"], "", None
+                errors, evidence, shot = [f"알 수 없는 type: {kind} (api/web/app/script/voice)"], "", None
             else:
                 errors, evidence, shot = RUNNERS[kind](case, suite.get(kind, {}), ctx)
                 errors = [mask(e, case.get("secrets", [])) for e in errors]

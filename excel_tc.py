@@ -22,8 +22,9 @@ from openpyxl.utils import get_column_letter
 
 import aris
 import convert
+import voice
 
-TYPES = {"웹": "web", "앱": "app", "API": "api", "스크립트": "script"}
+TYPES = {"웹": "web", "앱": "app", "API": "api", "스크립트": "script", "음성": "voice"}
 UI_KEYWORDS = {"이동": "goto", "입력": "fill", "클릭": "click", "키": "press", "확인": "expect_text", "대기": "wait",
                "보임": "expect_visible", "사라짐": "expect_hidden", "존재": "expect_exists", "없음": "expect_absent",
                "올리기": "hover", "체크": "check", "해제": "uncheck", "선택": "select", "프레임": "frame",
@@ -36,6 +37,8 @@ WEB_MISSING = {"스크롤", "스와이프", "키보드닫기", "앱재시작"}  
 NO_ARG = {"뒤로", "새로고침", "창닫기", "이동됨", "키보드닫기", "앱재시작"}  # 대상 없이 한 단어로 쓰는 키워드
 THREE_PART = {"입력": "입력 | 대상 | 값", "선택": "선택 | 목록 | 고를 항목"}
 SETTINGS = {"API 주소": ("api", "base_url"), "웹 주소": ("web", "base_url"), "Appium 서버": ("app", "server")}
+VOICE_SETTINGS = {"음성 합성": "tts", "합성 화자": "voice", "음성 인식": "model", "인식 언어": "lang",
+                  "입력 방식": "input", "허용 오류율": "max_cer", "응답 시간 기준": "max_secs", "음성 파일 저장": "keep"}
 APP_SETTINGS = {"앱 파일": "appium:app", "앱 패키지": "appium:appPackage", "앱 시작 화면": "appium:appActivity",
                 "기기 이름": "appium:deviceName", "번들 ID": "appium:bundleId", "OS 버전": "appium:platformVersion",
                 "플랫폼": "platformName", "기기 UDID": "appium:udid"}  # 쉬운 이름 → Appium 설정 이름
@@ -267,6 +270,11 @@ def parse(path, suite_dir=None):
             suite["web"]["viewport"] = (int(m[1]), int(m[2]))
         elif key == "통과 화면 저장":
             suite["web"]["pass_shot"] = suite["app"]["pass_shot"] = val.upper() == "Y"
+        elif key in VOICE_SETTINGS:
+            v = val.strip()
+            if key == "음성 인식":  # 'Whisper small' → 모델 크기만
+                v = v.split()[-1].lower()
+            suite.setdefault("voice", {})[VOICE_SETTINGS[key]] = v
         elif key in APP_SETTINGS:
             suite["app"]["capabilities"][APP_SETTINGS[key]] = val
         elif key == "앱 초기화":  # Y(기본): TC마다 앱 데이터를 지워 비로그인 상태로 시작
@@ -325,6 +333,9 @@ def parse(path, suite_dir=None):
                     "human_expect": fill_vars(get(row, "expect"), variables).strip()}
             if kind == "api":
                 case.update(parse_api(proc, expect))
+            elif kind == "voice":
+                case["voice"], case["checks"] = voice.parse(proc, expect)
+                case["display_steps"] = [" | ".join(p) for p in proc + expect]
             elif kind == "script":
                 case["script"] = str(proc_raw or "").strip()
                 if not case["script"]:

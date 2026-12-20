@@ -885,4 +885,27 @@ for _ in range(40):
 assert brun["status"] == "blocked" and "appium을 켠 뒤" in brun["error"] and not brun["results"], brun
 assert "실행 보류" in client.get(f"/runs/{bid}/report").get_data(as_text=True)
 
+# ---- 음성 TC (v0.7): 합성·인식은 가짜로 바꿔 판정만 확인 ----
+import voice
+assert voice.cer("거실 불 켜 줘", "거실불 켜줘.") == 0
+assert voice.cer("히터 꺼 줘", "히터 켜 줘") == 25.0
+c = excel_tc.parse(os.path.join(os.path.dirname(os.path.abspath(aris.__file__)), "examples", "Voice_basic_TC.xlsx"))[0]
+assert len(c["cases"]) == 20 and c["voice"]["model"] == "small" and c["voice"]["max_secs"] == "3"
+vc = {x["id"]: x for x in c["cases"]}
+assert vc["VC-001"]["voice"] == {"say": "거실 불 켜 줘"} and ("응답시간", 3.0) in vc["VC-001"]["checks"]
+heard = {"VC-001": ("거실 불 켜 줘", 1.0), "VC-018": ("히터 켜 줘", 1.0), "VC-020": ("이번 주말에 가족이랑 갈 만한 공원 추천해 줘", 6.0)}
+voice.tts = lambda text, out, cfg: open(out, "wb").write(b"0" * 2000)
+voice.stt = lambda path, cfg: heard[Path(path).stem]
+vdir = Path(tempfile.mkdtemp())
+assert aris.run_voice(vc["VC-001"], c["voice"], {"suite_dir": vdir})[0] == []
+e18 = aris.run_voice(vc["VC-018"], c["voice"], {"suite_dir": vdir})[0]
+assert any("'켜'가 인식 결과에 있으면 안 됨" in x for x in e18) and any("오류율 25.0%" in x for x in e18), e18
+e20 = aris.run_voice(vc["VC-020"], c["voice"], {"suite_dir": vdir})[0]
+assert any("응답 시간 6.0초 (기준 5초 이하)" in x for x in e20) and any("인식 오류율" in x for x in e20), e20
+try:
+    voice.parse([["말하기", "안녕"]], [["확인", "안녕"]]); raise AssertionError("음성에 웹 키워드는 막아야 함")
+except ValueError as e:
+    assert "음성에서 쓸 수 없는" in str(e)
+print("음성 TC 판정 OK")
+
 print("\n모든 셀프 테스트 통과")

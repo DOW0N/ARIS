@@ -1,0 +1,126 @@
+"""음성 TC: 문장 → 합성 음성(wav) → 음성 인식(Whisper) → 판정.
+
+절차:      말하기 | 문장        음성파일 | 경로
+기대 결과: 인식 | 문장 (오류율 기준)   인식정확 | 문장   포함 | 단어   없음 | 단어
+           응답시간 | n초 이하   오류율 | n% 이하
+"""
+import re
+import time
+from pathlib import Path
+
+PROC = {"말하기", "음성파일"}
+CHECKS = {"인식", "인식정확", "포함", "없음", "응답시간", "오류율"}
+
+
+def parse(proc, expect):
+    """엑셀 한 줄씩 [키워드, 값] 목록을 음성 케이스로. 형식이 틀리면 ValueError."""
+    src = [p for p in proc if p[0] in PROC]
+    if len(src) != 1 or len(src[0]) < 2:
+        raise ValueError("음성 TC 절차는 '말하기 | 문장' 또는 '음성파일 | 경로' 한 줄이어야 함")
+    checks = []
+    for p in expect:
+        if p[0] not in CHECKS or (len(p) < 2 and p[0] != "응답시간"):
+            raise ValueError(f"음성에서 쓸 수 없는 기대 결과: {' | '.join(p)} (쓸 수 있는 것: {', '.join(sorted(CHECKS))})")
+        arg = p[1] if len(p) > 1 else ""
+        if p[0] in ("응답시간", "오류율"):
+            m = re.search(r"\d+(\.\d+)?", arg)
+            if not m and p[0] == "오류율":
+                raise ValueError(f"'오류율'에는 숫자가 필요함: {arg}")
+            arg = float(m[0]) if m else None  # 응답시간에 숫자가 없으면 설정의 '응답 시간 기준'을 쓴다
+        checks.append((p[0], arg))
+    if not checks:
+        raise ValueError("음성 TC는 기대 결과가 한 줄 이상 필요함 (예: 인식 | 문장)")
+    return {"say": src[0][1]} if src[0][0] == "말하기" else {"file": src[0][1]}, checks
+
+
+def plain(text):
+    """띄어쓰기·문장부호를 빼고 비교한다."""
+    return re.sub(r"[\s.,!?~'\"·…]", "", text or "")
+
+
+def cer(expected, actual):
+    """글자 오류율(%) = 고쳐야 하는 글자 수 / 기대 문장 글자 수."""
+    a, b = plain(expected), plain(actual)
+    prev = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        cur = [i]
+        for j, cb in enumerate(b, 1):
+            cur.append(min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (ca != cb)))
+        prev = cur
+    return round(prev[-1] / max(len(a), 1) * 100, 1)
+
+
+def judge(checks, said, heard, secs, cfg):
+    """판정 실패 사유 목록 (비어 있으면 통과). 오류율만 쓰면 말한 문장 전체를 기준으로 본다."""
+    errs, limit = [], float(cfg.get("max_cer", 10))
+    limit = next((a for k, a in checks if k == "오류율"), limit)
+    if said and any(k == "오류율" for k, _ in checks) and not any(k in ("인식", "인식정확") for k, _ in checks):
+        checks = checks + [("인식", said)]
+    for k, arg in checks:
+        if k == "인식" and (r := cer(arg, heard)) > limit:
+            errs.append(f"인식 오류율 {r}% (기준 {limit:g}% 이하) · 기대: {arg} · 인식: {heard}")
+        elif k == "인식정확" and plain(arg) != plain(heard):
+            errs.append(f"인식 결과가 다름 · 기대: {arg} · 인식: {heard}")
+        elif k == "포함" and plain(arg) not in plain(heard):
+            errs.append(f"'{arg}'가 인식 결과에 없음 · 인식: {heard}")
+        elif k == "없음" and plain(arg) in plain(heard):
+            errs.append(f"'{arg}'가 인식 결과에 있으면 안 됨 · 인식: {heard}")
+        elif k == "응답시간" and secs > (lim := arg if arg is not None else float(cfg.get("max_secs", 3))):
+            errs.append(f"응답 시간 {secs:.1f}초 (기준 {lim:g}초 이하)")
+    return errs
+
+
+# ---------------- 합성(TTS) · 인식(STT) ----------------
+def tts(text, out, cfg):
+    """Windows 기본 음성(SAPI)으로 wav를 만든다. 한국어 화자가 없으면 RuntimeError."""
+    import pyttsx3
+    eng = pyttsx3.init()
+    want = (cfg.get("voice") or "").strip()
+    voices = eng.getProperty("voices")
+    pick = [v for v in voices if want and want.lower() in (v.name or "").lower()] if want and want != "기본" else \
+        [v for v in voices if any(h in f"{v.id} {v.name} {v.languages}".lower() for h in ("ko", "korean", "heami"))]
+    if not pick:
+        raise RuntimeError("한국어 음성을 찾지 못함 → Windows 설정 > 시간 및 언어 > 음성에서 한국어 음성을 설치하세요")
+    eng.setProperty("voice", pick[0].id)
+    eng.save_to_file(text, str(out))
+    eng.runAndWait()
+    if not Path(out).exists() or Path(out).stat().st_size < 1000:
+        raise RuntimeError("음성 파일이 만들어지지 않음")
+
+
+_models = {}
+
+
+def stt(path, cfg):
+    """(인식 문장, 걸린 초). 모델은 처음 한 번만 불러온다."""
+    from faster_whisper import WhisperModel
+    name = cfg.get("model", "small")
+    if name not in _models:
+        _models[name] = WhisperModel(name, device="cpu", compute_type="int8")
+    t = time.perf_counter()
+    segs, _ = _models[name].transcribe(str(path), language=cfg.get("lang", "ko"), beam_size=5)
+    text = "".join(s.text for s in segs).strip()
+    return text, time.perf_counter() - t
+
+
+def run_voice(case, cfg, ctx):
+    """aris.RUNNERS 형식: (실패 사유 목록, 증거 문자열, 첨부 파일)."""
+    base = Path(ctx["suite_dir"])
+    out_dir = base / "voice_out"
+    out_dir.mkdir(exist_ok=True)
+    try:
+        if "file" in case["voice"]:
+            wav = (base / case["voice"]["file"]).resolve()
+            if base.resolve() not in wav.parents or not wav.is_file():
+                return [f"음성 파일이 없음(TC 폴더 안의 파일만 가능): {case['voice']['file']}"], "", None
+        else:
+            wav = out_dir / f"{case['id']}.wav"
+            tts(case["voice"]["say"], wav, cfg)
+        heard, secs = stt(wav, cfg)
+    except Exception as e:  # 설치·화자 문제는 결함이 아니라 환경 문제로 보이게 사유에 그대로 남긴다
+        return [f"음성 처리 실패 ({type(e).__name__}): {e}"], "", None
+    said = case["voice"].get("say")
+    errs = judge(case["checks"], said, heard, secs, cfg)
+    evidence = f"말한 문장: {said or case['voice']['file']}\n인식 결과: {heard}\n응답 시간: {secs:.1f}초"
+    print(f"    인식: {heard}  ({secs:.1f}초)")
+    return errs, evidence, None
