@@ -385,7 +385,7 @@ icon5 = aris.run_suite({"web": {"base_url": base, "timeout_ms": 1500}, "cases": 
     {"id": "I5", "type": "web", "name": "I5", "steps": [{"goto": "/ec-icon"}, {"click": "이전으로"}, {"expect_url": "ec-done"}]}]}, ".")
 assert icon5[0]["passed"], icon5  # 정확히 같은 글자가 없으면 기호가 붙은 버튼도 찾음
 assert icon4[0]["passed"], icon4  # 글자 없는 이미지 버튼은 alt로
-icon3 = aris.run_suite({"web": {"base_url": base, "timeout_ms": 300}, "cases": [
+icon3 = aris.run_suite({"web": {"base_url": base, "timeout_ms": 1500}, "cases": [
     {"id": "I3", "type": "web", "name": "I3", "steps": [{"goto": "/ec"}, {"hover": "가입하기"}, {"expect_navigated": ""}]}]}, ".")
 assert icon3[0]["errors"][0].startswith("3단계 이동됨 실패: 페이지가 바뀌지 않음"), icon3  # 올리기는 페이지를 바꾸지 않음
 assert [r["passed"] for r in icon] == [True, False] and icon[1]["errors"][0].startswith("3단계 이동됨 실패: 페이지가 바뀌지 않음"), icon
