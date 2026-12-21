@@ -1067,6 +1067,9 @@ def run_suite(suite, suite_dir, on_result=None):
             elif errors and errors[0].startswith("Appium 연결 실패"):  # 앱을 열지도 못함: 테스트 환경 문제
                 issue_error = "Appium·에뮬레이터 연결 실패라 이슈 등록 안 함. 서버를 켠 뒤 다시 실행하세요"
                 print(f"    {issue_error}")
+            elif errors and errors[0].startswith("음성 처리 실패"):  # 합성·인식 도구 문제: 테스트 환경 문제
+                issue_error = "음성 합성·인식 도구 문제라 이슈 등록 안 함. 설치 상태를 확인한 뒤 다시 실행하세요"
+                print(f"    {issue_error}")
             elif errors and kind in RUNNERS and pause_after and streak > pause_after:
                 # 사이트 차단·서버 장애·로그인 만료면 모든 TC가 줄줄이 실패해 가짜 이슈가 쏟아짐
                 issue_error = f"연속 {streak}건 실패로 이슈 자동 등록 보류 (사이트 차단·환경 문제 가능성, 원인 확인 후 다시 실행)"

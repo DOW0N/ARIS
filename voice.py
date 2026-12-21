@@ -91,14 +91,38 @@ def tts(text, out, cfg):
 _models = {}
 
 
+def load_wav(path):
+    """16bit PCM wav → 16kHz mono float32. 다른 형식이면 None(Whisper가 직접 읽음).
+    PyAV 버전에 따라 wav 읽기가 깨지는 문제를 피하려고 합성 음성은 직접 읽는다."""
+    import wave
+    import numpy as np
+    try:
+        with wave.open(str(path)) as w:
+            if w.getsampwidth() != 2:
+                return None
+            ch, rate, raw = w.getnchannels(), w.getframerate(), w.readframes(w.getnframes())
+    except wave.Error:
+        return None
+    a = np.frombuffer(raw, dtype="<i2").astype(np.float32) / 32768
+    if ch > 1:
+        a = a.reshape(-1, ch).mean(axis=1)
+    if rate != 16000:  # shortcut: 선형 보간 리샘플, 음성 인식 정확도에 문제가 보이면 전용 리샘플러로
+        n = int(len(a) * 16000 / rate)
+        a = np.interp(np.linspace(0, len(a) - 1, n), np.arange(len(a)), a).astype(np.float32)
+    return a
+
+
 def stt(path, cfg):
     """(인식 문장, 걸린 초). 모델은 처음 한 번만 불러온다."""
+    import os
+    os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")  # Windows 캐시 경고 숨김(동작엔 영향 없음)
     from faster_whisper import WhisperModel
     name = cfg.get("model", "small")
     if name not in _models:
         _models[name] = WhisperModel(name, device="cpu", compute_type="int8")
+    audio = load_wav(path)
     t = time.perf_counter()
-    segs, _ = _models[name].transcribe(str(path), language=cfg.get("lang", "ko"), beam_size=5)
+    segs, _ = _models[name].transcribe(str(path) if audio is None else audio, language=cfg.get("lang", "ko"), beam_size=5)
     text = "".join(s.text for s in segs).strip()
     return text, time.perf_counter() - t
 

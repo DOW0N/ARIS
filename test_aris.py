@@ -906,6 +906,13 @@ try:
     voice.parse([["말하기", "안녕"]], [["확인", "안녕"]]); raise AssertionError("음성에 웹 키워드는 막아야 함")
 except ValueError as e:
     assert "음성에서 쓸 수 없는" in str(e)
+import wave, struct
+wp = vdir / "t.wav"
+with wave.open(str(wp), "wb") as w:
+    w.setnchannels(2); w.setsampwidth(2); w.setframerate(22050)
+    w.writeframes(struct.pack("<" + "h" * 44100, *([1000, -1000] * 22050)))
+arr = voice.load_wav(wp)
+assert arr.dtype.name == "float32" and abs(len(arr) - 16000) <= 1, len(arr)  # 22.05kHz 스테레오 1초 → 16kHz 모노
 print("음성 TC 판정 OK")
 
 print("\n모든 셀프 테스트 통과")
