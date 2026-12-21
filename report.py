@@ -9,7 +9,7 @@ from datetime import datetime
 from html import escape
 from pathlib import Path
 
-KIND = {"web": "웹", "app": "앱", "api": "API", "script": "스크립트"}
+KIND = {"web": "웹", "app": "앱", "api": "API", "script": "스크립트", "voice": "음성"}
 STATUS = {"done": "완료", "error": "실행 오류", "blocked": "환경 확인 필요 (실행 보류)", "queued": "대기", "running": "실행 중"}
 
 

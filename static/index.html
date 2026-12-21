@@ -248,7 +248,7 @@
 <script>
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const TYPE = { web: "웹", app: "앱", api: "API", script: "스크립트" };
+const TYPE = { web: "웹", app: "앱", api: "API", script: "스크립트", voice: "음성" };
 const STATUS = { queued: ["대기", "idle"], running: ["실행 중", "run"], done: ["완료", "pass"], error: ["오류", "fail"], blocked: ["환경 확인 필요", "warn"] };
 let info = { jira: false, jira_url: null }, runs = [], current = null, filter = "all", timer = null, msg = "";
 const detailCache = {};
