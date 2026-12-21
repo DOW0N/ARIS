@@ -38,7 +38,7 @@ NO_ARG = {"뒤로", "새로고침", "창닫기", "이동됨", "키보드닫기",
 THREE_PART = {"입력": "입력 | 대상 | 값", "선택": "선택 | 목록 | 고를 항목"}
 SETTINGS = {"API 주소": ("api", "base_url"), "웹 주소": ("web", "base_url"), "Appium 서버": ("app", "server")}
 VOICE_SETTINGS = {"음성 합성": "tts", "합성 화자": "voice", "음성 인식": "model", "인식 언어": "lang",
-                  "입력 방식": "input", "허용 오류율": "max_cer", "응답 시간 기준": "max_secs", "음성 파일 저장": "keep"}
+                  "입력 방식": "input", "허용 오류율": "max_cer", "응답 시간 기준": "max_secs", "음성 파일 저장": "keep", "말하기 속도": "speed"}
 APP_SETTINGS = {"앱 파일": "appium:app", "앱 패키지": "appium:appPackage", "앱 시작 화면": "appium:appActivity",
                 "기기 이름": "appium:deviceName", "번들 ID": "appium:bundleId", "OS 버전": "appium:platformVersion",
                 "플랫폼": "platformName", "기기 UDID": "appium:udid"}  # 쉬운 이름 → Appium 설정 이름
@@ -274,6 +274,11 @@ def parse(path, suite_dir=None):
             v = val.strip()
             if key == "음성 인식":  # 'Whisper small' → 모델 크기만
                 v = v.split()[-1].lower()
+            elif key == "말하기 속도":
+                try:
+                    assert 0.3 <= float(v) <= 2
+                except (ValueError, AssertionError):
+                    raise ValueError(f"설정 '말하기 속도'는 0.3~2 사이 숫자여야 해요 (1 = 기본, 0.8 = 느리게): {val}")
             suite.setdefault("voice", {})[VOICE_SETTINGS[key]] = v
         elif key in APP_SETTINGS:
             suite["app"]["capabilities"][APP_SETTINGS[key]] = val

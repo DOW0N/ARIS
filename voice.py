@@ -82,6 +82,8 @@ def tts(text, out, cfg):
     if not pick:
         raise RuntimeError("한국어 음성을 찾지 못함 → Windows 설정 > 시간 및 언어 > 음성에서 한국어 음성을 설치하세요")
     eng.setProperty("voice", pick[0].id)
+    speed = float(cfg.get("speed") or 1)  # 1 = 기본, 0.8 = 20% 느리게 (합성 발음이 뭉개질 때)
+    eng.setProperty("rate", int(eng.getProperty("rate") * speed))
     eng.save_to_file(text, str(out))
     eng.runAndWait()
     if not Path(out).exists() or Path(out).stat().st_size < 1000:
