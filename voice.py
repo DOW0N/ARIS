@@ -71,8 +71,28 @@ def judge(checks, said, heard, secs, cfg):
 
 
 # ---------------- 합성(TTS) · 인식(STT) ----------------
+EDGE_VOICES = {"선희": "ko-KR-SunHiNeural", "sunhi": "ko-KR-SunHiNeural", "인준": "ko-KR-InJoonNeural", "injoon": "ko-KR-InJoonNeural"}
+
+
+def is_edge(cfg):
+    return "edge" in (cfg.get("tts") or "").lower()
+
+
+def tts_edge(text, out, cfg):
+    """Microsoft Edge 신경망 음성(인터넷 필요)으로 mp3를 만든다."""
+    import edge_tts
+    want = (cfg.get("voice") or "").strip()
+    voice = EDGE_VOICES.get(want.lower(), want if want.startswith("ko-KR") else "ko-KR-SunHiNeural")
+    rate = f"{round((float(cfg.get('speed') or 1) - 1) * 100):+d}%"
+    edge_tts.Communicate(text, voice, rate=rate).save_sync(str(out))
+    if not Path(out).exists() or Path(out).stat().st_size < 1000:
+        raise RuntimeError("Edge 음성 파일이 만들어지지 않음 (인터넷 연결을 확인하세요)")
+
+
 def tts(text, out, cfg):
     """Windows 기본 음성(SAPI)으로 wav를 만든다. 한국어 화자가 없으면 RuntimeError."""
+    if is_edge(cfg):
+        return tts_edge(text, out, cfg)
     import pyttsx3
     eng = pyttsx3.init()
     want = (cfg.get("voice") or "").strip()
@@ -91,6 +111,23 @@ def tts(text, out, cfg):
 
 
 _models = {}
+
+
+def load_audio(path):
+    """wav는 직접, 그 밖(mp3 등)은 PyAV로 16kHz 모노 float32로 읽는다.
+    faster-whisper 내장 읽기는 PyAV 14+에서 metadata_errors 오류가 나서 쓰지 않는다."""
+    a = load_wav(path)
+    if a is not None:
+        return a
+    import av
+    import numpy as np
+    rs = av.AudioResampler(format="s16", layout="mono", rate=16000)
+    parts = []
+    with av.open(str(path)) as f:
+        for frame in f.decode(audio=0):
+            parts += [r.to_ndarray().reshape(-1) for r in rs.resample(frame)]
+        parts += [r.to_ndarray().reshape(-1) for r in rs.resample(None)]
+    return (np.concatenate(parts).astype(np.float32) / 32768) if parts else np.zeros(0, np.float32)
 
 
 def load_wav(path):
@@ -122,9 +159,9 @@ def stt(path, cfg):
     name = cfg.get("model", "small")
     if name not in _models:
         _models[name] = WhisperModel(name, device="cpu", compute_type="int8")
-    audio = load_wav(path)
+    audio = load_audio(path)
     t = time.perf_counter()
-    segs, _ = _models[name].transcribe(str(path) if audio is None else audio, language=cfg.get("lang", "ko"), beam_size=5)
+    segs, _ = _models[name].transcribe(audio, language=cfg.get("lang", "ko"), beam_size=5)
     text = "".join(s.text for s in segs).strip()
     return text, time.perf_counter() - t
 
@@ -140,7 +177,7 @@ def run_voice(case, cfg, ctx):
             if base.resolve() not in wav.parents or not wav.is_file():
                 return [f"음성 파일이 없음(TC 폴더 안의 파일만 가능): {case['voice']['file']}"], "", None
         else:
-            wav = out_dir / f"{case['id']}.wav"
+            wav = out_dir / f"{case['id']}.{'mp3' if is_edge(cfg) else 'wav'}"
             tts(case["voice"]["say"], wav, cfg)
         heard, secs = stt(wav, cfg)
     except Exception as e:  # 설치·화자 문제는 결함이 아니라 환경 문제로 보이게 사유에 그대로 남긴다

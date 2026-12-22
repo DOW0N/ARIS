@@ -913,6 +913,23 @@ with wave.open(str(wp), "wb") as w:
     w.writeframes(struct.pack("<" + "h" * 44100, *([1000, -1000] * 22050)))
 arr = voice.load_wav(wp)
 assert arr.dtype.name == "float32" and abs(len(arr) - 16000) <= 1, len(arr)  # 22.05kHz 스테레오 1초 → 16kHz 모노
+try:
+    import av, numpy as np  # PyAV가 있으면 mp3(Edge 음성·녹음 파일)도 직접 읽는지 확인
+    mp = vdir / "t.mp3"
+    with av.open(str(mp), "w") as o:
+        st = o.add_stream("mp3", rate=44100)
+        x = (np.sin(np.arange(44100) / 44100 * 2764.6) * 8000).astype(np.int16).reshape(1, -1)
+        fr = av.AudioFrame.from_ndarray(x, format="s16", layout="mono"); fr.rate = 44100
+        for pk in list(st.encode(fr)) + list(st.encode(None)):
+            o.mux(pk)
+    assert 15000 < len(voice.load_audio(mp)) < 17500  # 44.1kHz mp3 1초 → 16kHz
+except ImportError:
+    print("    (PyAV 없음: mp3 읽기 확인 생략)")
+said = []
+voice.tts = lambda text, out, cfg: (said.append(out.suffix), open(out, "wb").write(b"0" * 2000))  # Edge면 mp3로 저장
+heard["VC-005"] = ("정지", 0.5)
+assert voice.EDGE_VOICES["인준"] == "ko-KR-InJoonNeural"
+assert aris.run_voice(vc["VC-005"], dict(c["voice"], tts="Edge"), {"suite_dir": vdir})[0] == [] and said == [".mp3"]
 print("음성 TC 판정 OK")
 
 print("\n모든 셀프 테스트 통과")

@@ -992,7 +992,9 @@ def check_env(server=APPIUM_SERVER):
     if missing:
         add("음성 (음성 TC)", "warn", f"{', '.join(missing)} 없음 → 터미널에서 pip install pyttsx3 faster-whisper 를 실행하세요")
     else:
-        add("음성 (음성 TC)", "ok", "음성 합성(pyttsx3) · 인식(faster-whisper) 설치됨")
+        edge = importlib.util.find_spec("edge_tts") is not None
+        add("음성 (음성 TC)", "ok", "음성 합성(pyttsx3) · 인식(faster-whisper) 설치됨" +
+            (" · Edge 음성 사용 가능" if edge else " · Edge 음성을 쓰려면 pip install edge-tts"))
 
     if appium_up(server):
         add("Appium (앱 TC)", "ok", f"{server} 응답함")
