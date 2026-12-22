@@ -394,7 +394,7 @@ def write_results(path, rows, results, invalid, skipped=()):
     for res in results:
         ok = res["passed"]
         mark(rows[res["id"]], (vocab[0] if ok else vocab[1]) if vocab else ("PASS" if ok else "FAIL"),
-             "PASS" if ok else "FAIL", "\n".join(res["errors"]), res["issue"] or res.get("issue_error") or "")
+             "PASS" if ok else "FAIL", "\n".join(res["errors"] + ([res["evidence"]] if res.get("evidence") else [])), res["issue"] or res.get("issue_error") or "")
     for bad in invalid:
         label = "변환 필요" if bad.get("convert") else "작성 오류"
         mark(bad["row"], vocab[2] if vocab else label, label, f"[{label}] {bad['error']}" if vocab else bad["error"])

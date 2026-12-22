@@ -169,8 +169,8 @@ def stt(path, cfg):
 def run_voice(case, cfg, ctx):
     """aris.RUNNERS 형식: (실패 사유 목록, 증거 문자열, 첨부 파일)."""
     base = Path(ctx["suite_dir"])
-    out_dir = base / "voice_out"
-    out_dir.mkdir(exist_ok=True)
+    out_dir = Path(ctx.get("artifacts") or base / "voice_out")  # 웹 실행이면 실행 기록 폴더, 아니면 voice_out
+    out_dir.mkdir(parents=True, exist_ok=True)
     try:
         if "file" in case["voice"]:
             wav = (base / case["voice"]["file"]).resolve()
@@ -186,4 +186,4 @@ def run_voice(case, cfg, ctx):
     errs = judge(case["checks"], said, heard, secs, cfg)
     evidence = f"말한 문장: {said or case['voice']['file']}\n인식 결과: {heard}\n응답 시간: {secs:.1f}초"
     print(f"    인식: {heard}  ({secs:.1f}초)")
-    return errs, evidence, None
+    return errs, evidence, str(wav)  # 실패하면 Jira에 이 음성 파일이 첨부된다

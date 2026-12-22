@@ -779,7 +779,7 @@ def run_script(case, cfg, ctx):
 
 def run_voice(case, cfg, ctx):
     import voice  # 음성 TC가 있을 때만 TTS/STT 패키지를 불러온다
-    return voice.run_voice(case, cfg, ctx)
+    return voice.run_voice(case, cfg, {**ctx, "artifacts": ARTIFACTS})
 
 
 RUNNERS = {"api": run_api, "web": run_web, "app": run_app, "script": run_script, "voice": run_voice}
@@ -895,7 +895,7 @@ def report_to_jira(fields, case_id, screenshot):
                 check(JIRA.post(f"{url}/rest/api/2/issue/{key}/attachments", auth=auth, timeout=30,
                                     headers={"X-Atlassian-Token": "no-check"}, files={"file": f}))
         except (OSError, requests.RequestException) as e:
-            print(f"    스크린샷 첨부 실패: {e}")
+            print(f"    첨부 실패: {e}")
     print(f"    Jira 이슈 등록: {url}/browse/{key}")
     return key
 
@@ -1085,7 +1085,8 @@ def run_suite(suite, suite_dir, on_result=None):
                     print(f"    {issue_error}")
             results.append({"id": case["id"], "type": kind, "name": case["name"],
                             "passed": not errors, "errors": errors, "screenshot": shot, "issue": issue,
-                            "issue_error": issue_error, "step_count": len(case.get("steps", []))})
+                            "issue_error": issue_error, "step_count": len(case.get("steps", [])),
+                            **({"evidence": evidence} if kind == "voice" else {})})
             if on_result:
                 on_result(results[-1])
     finally:

@@ -478,8 +478,10 @@ function detailOf(run) {
             ${r.errors.length ? `<ul class="reason ${r.state === "invalid" ? "w" : r.state === "convert" ? "c" : ""}">${r.errors.map((e) => `<li>${esc(e)}</li>`).join("")}</ul>` : ""}
             ${r.issue_error ? `<ul class="reason w"><li>${esc(r.issue_error)}</li></ul>` : ""}
             ${r.state === "pass" && r.step_count ? `<div class="meta">${r.step_count}단계 모두 통과</div>` : ""}
-            ${r.screenshot && r.state === "pass" ? `<div class="meta"><a href="/runs/${esc(run.id)}/shot/${esc(r.screenshot)}" target="_blank">통과 화면 보기</a></div>` : ""}
-            ${r.screenshot && r.state !== "pass" ? `<div class="shot"><a href="/runs/${esc(run.id)}/shot/${esc(r.screenshot)}" target="_blank">
+            ${r.evidence ? `<div class="meta" style="white-space:pre-line">${esc(r.evidence)}</div>` : ""}
+            ${r.screenshot && /\.(wav|mp3)$/i.test(r.screenshot) ? `<audio controls preload="none" src="/runs/${esc(run.id)}/shot/${esc(r.screenshot)}" aria-label="${esc(r.id)} 음성 듣기"></audio>` : ""}
+            ${r.screenshot && r.state === "pass" && !/\.(wav|mp3)$/i.test(r.screenshot) ? `<div class="meta"><a href="/runs/${esc(run.id)}/shot/${esc(r.screenshot)}" target="_blank">통과 화면 보기</a></div>` : ""}
+            ${r.screenshot && r.state !== "pass" && !/\.(wav|mp3)$/i.test(r.screenshot) ? `<div class="shot"><a href="/runs/${esc(run.id)}/shot/${esc(r.screenshot)}" target="_blank">
               <img src="/runs/${esc(run.id)}/shot/${esc(r.screenshot)}" alt="${esc(r.id)} 실패 화면" loading="lazy"></a></div>` : ""}</td>
           <td><span class="chip ${BADGE[r.state][1]}">${BADGE[r.state][0]}</span></td>
           <td>${r.issue ? (info.jira_url ? `<a href="${esc(info.jira_url)}/browse/${esc(r.issue)}" target="_blank">${esc(r.issue)}</a>` : esc(r.issue))

@@ -34,6 +34,8 @@ def _img(run_dir, name):
     p = Path(run_dir) / "artifacts" / (name or "")
     if not name or not p.is_file():
         return ""
+    if p.suffix.lower() in (".wav", ".mp3"):
+        return f'<p class="note">음성 파일: {escape(name)}</p>'
     return f'<img src="data:image/png;base64,{base64.b64encode(p.read_bytes()).decode()}" alt="{escape(name)} 실패 화면">'
 
 

@@ -897,7 +897,8 @@ heard = {"VC-001": ("거실 불 켜 줘", 1.0), "VC-018": ("히터 켜 줘", 1.0
 voice.tts = lambda text, out, cfg: open(out, "wb").write(b"0" * 2000)
 voice.stt = lambda path, cfg: heard[Path(path).stem]
 vdir = Path(tempfile.mkdtemp())
-assert aris.run_voice(vc["VC-001"], c["voice"], {"suite_dir": vdir})[0] == []
+r1 = aris.run_voice(vc["VC-001"], c["voice"], {"suite_dir": vdir})
+assert r1[0] == [] and "인식 결과: 거실 불 켜 줘" in r1[1] and r1[2].endswith("VC-001.wav"), r1  # 음성 파일이 첨부 대상
 e18 = aris.run_voice(vc["VC-018"], c["voice"], {"suite_dir": vdir})[0]
 assert any("'켜'가 인식 결과에 있으면 안 됨" in x for x in e18) and any("오류율 25.0%" in x for x in e18), e18
 e20 = aris.run_voice(vc["VC-020"], c["voice"], {"suite_dir": vdir})[0]
