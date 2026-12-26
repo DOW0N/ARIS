@@ -33,9 +33,47 @@ def parse(proc, expect):
     return {"say": src[0][1]} if src[0][0] == "말하기" else {"file": src[0][1]}, checks
 
 
+SINO = dict(zip("영공일이삼사오육칠팔구", [0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9]))
+UNITS = {"십": 10, "백": 100, "천": 1000}
+NATIVE = {"하나": 1, "한": 1, "둘": 2, "두": 2, "셋": 3, "세": 3, "넷": 4, "네": 4, "다섯": 5, "여섯": 6,
+          "일곱": 7, "여덟": 8, "아홉": 9, "열한": 11, "열두": 12, "열": 10}
+COUNTERS = "시|분|초|도|번지|번|층|원|개|명|살|곳|퍼센트|%"
+
+
+def _sino(word):
+    """'이십삼' → '23', '백십' → '110', '공일공' → '010'(자릿수 단위 없이 읽으면 숫자를 이어 붙임)."""
+    if not any(c in UNITS or c == "만" for c in word):
+        return "".join(str(SINO[c]) for c in word)
+    total = section = num = 0
+    for c in word:
+        if c in SINO:
+            num = SINO[c]
+        elif c in UNITS:
+            section += (num or 1) * UNITS[c]
+            num = 0
+        else:  # 만
+            total += (section + num or 1) * 10000
+            section = num = 0
+    return str(total + section + num)
+
+
+def digits(text):
+    """한글로 읽은 숫자를 아라비아 숫자로 ('일곱 시' → '7 시', '이십삼 도' → '23 도').
+    기대 문장과 인식 결과에 똑같이 적용하므로, 숫자가 아닌 말이 바뀌어도 비교에는 영향이 없다."""
+    native = "|".join(sorted(NATIVE, key=len, reverse=True))
+    text = re.sub(rf"(?<![가-힣])({native})(?=\s?(?:{COUNTERS}))", lambda m: str(NATIVE[m[1]]), text)
+    sino = r"[영공일이삼사오육칠팔구십백천만]+"
+    def conv(m):
+        word = re.sub(r"\s", "", m[1])
+        end_ok = re.match(rf"\s?(?:{COUNTERS})", m[2]) or (len(word) >= 2 and not re.match(r"[가-힣]", m[2]))
+        phone = len(word) >= 3 and not any(c in UNITS or c == "만" for c in word)  # 공일공 일이삼사 + 조사
+        return (_sino(word) if end_ok or phone else m[1]) + m[2]
+    return re.sub(rf"(?<![가-힣])({sino}(?:\s{sino})*)(\s?(?:{COUNTERS})|[^영공일이삼사오육칠팔구십백천만]|$)", conv, text)
+
+
 def plain(text):
-    """띄어쓰기·문장부호를 빼고 비교한다."""
-    return re.sub(r"[\s.,!?~'\"·…]", "", text or "")
+    """띄어쓰기·문장부호를 빼고, 한글 숫자는 숫자로 바꿔 비교한다."""
+    return re.sub(r"[\s.,!?~'\"·…]", "", digits(text or ""))
 
 
 def cer(expected, actual):

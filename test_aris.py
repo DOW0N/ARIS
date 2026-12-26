@@ -889,6 +889,12 @@ assert "실행 보류" in client.get(f"/runs/{bid}/report").get_data(as_text=Tru
 import voice
 assert voice.cer("거실 불 켜 줘", "거실불 켜줘.") == 0
 assert voice.cer("히터 꺼 줘", "히터 켜 줘") == 25.0
+# 한글로 읽은 숫자와 아라비아 숫자는 같게 본다 (예제 VC-003·006·007·011)
+assert voice.cer("내일 아침 7시에 깨워 줘", "내일 아침 일곱 시에 깨워 줘") == 0
+assert voice.cer("온도를 23도로 맞춰 줘", "온도를 이십삼 도로 맞춰 줘") == 0
+assert voice.plain("세종대로 백십 번지로") == voice.plain("세종대로 110번지로")
+assert "010" in voice.plain("공일공 일이삼사 오육칠팔로") and "5678" in voice.plain("공일공 일이삼사 오육칠팔로")
+assert voice.plain("일정 추가해 줘") == "일정추가해줘" and voice.plain("거실 불 켜 줘") == "거실불켜줘"  # 숫자 아닌 말은 그대로
 c = excel_tc.parse(os.path.join(os.path.dirname(os.path.abspath(aris.__file__)), "examples", "Voice_basic_TC.xlsx"))[0]
 assert len(c["cases"]) == 20 and c["voice"]["model"] == "small" and c["voice"]["max_secs"] == "3"
 vc = {x["id"]: x for x in c["cases"]}
