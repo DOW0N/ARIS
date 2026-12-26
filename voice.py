@@ -1,6 +1,6 @@
 """음성 TC: 문장 → 합성 음성(wav) → 음성 인식(Whisper) → 판정.
 
-절차:      말하기 | 문장        음성파일 | 경로
+절차:      말하기 | 문장        음성파일 | 경로      소음 | 백색·분홍·파일경로 | 10dB (선택)
 기대 결과: 인식 | 문장 (오류율 기준)   인식정확 | 문장   포함 | 단어   없음 | 단어
            응답시간 | n초 이하   오류율 | n% 이하
 """
@@ -9,6 +9,7 @@ import time
 from pathlib import Path
 
 PROC = {"말하기", "음성파일"}
+NOISES = {"백색": "white", "분홍": "pink"}
 CHECKS = {"인식", "인식정확", "포함", "없음", "응답시간", "오류율"}
 
 
@@ -17,6 +18,15 @@ def parse(proc, expect):
     src = [p for p in proc if p[0] in PROC]
     if len(src) != 1 or len(src[0]) < 2:
         raise ValueError("음성 TC 절차는 '말하기 | 문장' 또는 '음성파일 | 경로' 한 줄이어야 함")
+    noise = [p for p in proc if p[0] == "소음"]
+    extra = [p for p in proc if p[0] not in PROC and p[0] != "소음"]
+    if extra or len(noise) > 1 or (noise and len(noise[0]) < 2):
+        raise ValueError("음성 TC 절차에 쓸 수 있는 것: 말하기 | 문장, 음성파일 | 경로, 소음 | 백색(또는 분홍·소음 파일) | 10dB")
+    if noise:
+        m = re.search(r"-?\d+(\.\d+)?", noise[0][2] if len(noise[0]) > 2 else "10")
+        if not m:
+            raise ValueError(f"소음 세기는 dB 숫자로 적어 주세요 (예: 소음 | 백색 | 10dB): {' | '.join(noise[0])}")
+        noise = (noise[0][1], float(m[0]))
     checks = []
     for p in expect:
         if p[0] not in CHECKS or (len(p) < 2 and p[0] != "응답시간"):
@@ -30,7 +40,10 @@ def parse(proc, expect):
         checks.append((p[0], arg))
     if not checks:
         raise ValueError("음성 TC는 기대 결과가 한 줄 이상 필요함 (예: 인식 | 문장)")
-    return {"say": src[0][1]} if src[0][0] == "말하기" else {"file": src[0][1]}, checks
+    v = {"say": src[0][1]} if src[0][0] == "말하기" else {"file": src[0][1]}
+    if noise:
+        v["noise"] = noise
+    return v, checks
 
 
 SINO = dict(zip("영공일이삼사오육칠팔구", [0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9]))
@@ -151,6 +164,42 @@ def tts(text, out, cfg):
 _models = {}
 
 
+def mix(audio, kind, snr, noise_file=None, seed=0):
+    """말소리에 소음을 SNR(dB)만큼 섞는다. 값이 작을수록 시끄럽다 (0dB = 말소리와 소음 크기가 같음).
+    같은 TC는 항상 같은 소음이 나오게 seed를 고정한다."""
+    import numpy as np
+    rng = np.random.default_rng(seed)
+    n = len(audio)
+    if noise_file is not None:
+        src = load_audio(noise_file)
+        if not len(src):
+            raise RuntimeError("소음 파일이 비어 있음")
+        z = np.resize(src, n)  # 짧으면 반복, 길면 자름
+    else:
+        z = rng.standard_normal(n)
+        if kind == "pink":  # 1/f 소음: 낮은 소리가 더 큰, 차 실내·웅성거림에 가까운 소음
+            f = np.fft.rfft(z)
+            f /= np.sqrt(np.maximum(np.arange(len(f)), 1))
+            z = np.fft.irfft(f, n)
+    ps, pz = float(np.mean(audio ** 2)), float(np.mean(z ** 2))
+    if ps == 0 or pz == 0:
+        return audio.astype(np.float32)
+    out = audio + z * np.sqrt(ps / (pz * 10 ** (snr / 10)))
+    peak = float(np.max(np.abs(out)))
+    return (out / peak * 0.99 if peak > 1 else out).astype(np.float32)
+
+
+def save_wav(path, audio):
+    """16kHz 모노 float32 → 16bit wav (소음 섞은 음성을 들어보고 Jira에 첨부하려고)."""
+    import wave
+    import numpy as np
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(16000)
+        w.writeframes((np.clip(audio, -1, 1) * 32767).astype("<i2").tobytes())
+
+
 def load_audio(path):
     """wav는 직접, 그 밖(mp3 등)은 PyAV로 16kHz 모노 float32로 읽는다.
     faster-whisper 내장 읽기는 PyAV 14+에서 metadata_errors 오류가 나서 쓰지 않는다."""
@@ -190,7 +239,7 @@ def load_wav(path):
 
 
 def stt(path, cfg):
-    """(인식 문장, 걸린 초). 모델은 처음 한 번만 불러온다."""
+    """(인식 문장, 걸린 초). 파일 경로를 받는다. 모델은 처음 한 번만 불러온다."""
     import os
     os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")  # Windows 캐시 경고 숨김(동작엔 영향 없음)
     from faster_whisper import WhisperModel
@@ -217,11 +266,24 @@ def run_voice(case, cfg, ctx):
         else:
             wav = out_dir / f"{case['id']}.{'mp3' if is_edge(cfg) else 'wav'}"
             tts(case["voice"]["say"], wav, cfg)
+        if "noise" in case["voice"]:
+            kind, snr = case["voice"]["noise"]
+            nf = None
+            if kind not in NOISES:  # 소음 이름이 아니면 TC 폴더 안의 소음 파일 (예: noise/car.wav)
+                nf = (base / kind).resolve()
+                if base.resolve() not in nf.parents or not nf.is_file():
+                    return [f"소음 파일이 없음(TC 폴더 안의 파일만 가능, 또는 백색·분홍): {kind}"], "", None
+            noisy = out_dir / f"{case['id']}_소음{snr:g}dB.wav"
+            seed = sum(case["id"].encode())
+            save_wav(noisy, mix(load_audio(wav), NOISES.get(kind), snr, nf, seed))
+            wav = noisy
         heard, secs = stt(wav, cfg)
     except Exception as e:  # 설치·화자 문제는 결함이 아니라 환경 문제로 보이게 사유에 그대로 남긴다
         return [f"음성 처리 실패 ({type(e).__name__}): {e}"], "", None
     said = case["voice"].get("say")
     errs = judge(case["checks"], said, heard, secs, cfg)
     evidence = f"말한 문장: {said or case['voice']['file']}\n인식 결과: {heard}\n응답 시간: {secs:.1f}초"
+    if "noise" in case["voice"]:
+        evidence += f"\n소음: {case['voice']['noise'][0]} {case['voice']['noise'][1]:g}dB"
     print(f"    인식: {heard}  ({secs:.1f}초)")
     return errs, evidence, str(wav)  # 실패하면 Jira에 이 음성 파일이 첨부된다

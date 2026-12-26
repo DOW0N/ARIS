@@ -937,6 +937,27 @@ voice.tts = lambda text, out, cfg: (said.append(out.suffix), open(out, "wb").wri
 heard["VC-005"] = ("정지", 0.5)
 assert voice.EDGE_VOICES["인준"] == "ko-KR-InJoonNeural"
 assert aris.run_voice(vc["VC-005"], dict(c["voice"], tts="Edge"), {"suite_dir": vdir})[0] == [] and said == [".mp3"]
+# 소음 섞기 (v0.8): SNR이 맞게 섞이는지, 소음 음성 파일로 인식하는지
+import numpy as np
+clean = (np.sin(np.arange(16000) / 16000 * 2764.6) * 0.3).astype(np.float32)
+for kind in ("white", "pink"):
+    noisy = voice.mix(clean, kind, 10.0, seed=1)
+    got = 10 * np.log10(np.mean(clean ** 2) / np.mean((noisy - clean) ** 2))
+    assert abs(got - 10) < 0.5, (kind, got)
+assert np.array_equal(voice.mix(clean, "white", 5, seed=3), voice.mix(clean, "white", 5, seed=3))  # 같은 TC = 같은 소음
+nv, nc = voice.parse([["말하기", "소리 좀 줄여 줘"], ["소음", "백색", "5dB"]], [["인식", "소리 좀 줄여 줘"]])
+assert nv == {"say": "소리 좀 줄여 줘", "noise": ("백색", 5.0)}, nv
+for bad in ([["말하기", "a"], ["소음", "백색", "크게"]], [["말하기", "a"], ["클릭", "b"]]):
+    try:
+        voice.parse(bad, [["인식", "a"]]); raise AssertionError(bad)
+    except ValueError:
+        pass
+voice.load_audio = lambda path: clean if not str(path).endswith("dB.wav") else voice.load_wav(path)
+heard["VN-1_소음5dB"] = ("소리 좀 줄여 줘", 0.8)
+rn = aris.run_voice({"id": "VN-1", "voice": nv, "checks": nc}, c["voice"], {"suite_dir": vdir})
+assert rn[0] == [] and rn[2].endswith("VN-1_소음5dB.wav") and "소음: 백색 5dB" in rn[1], rn
+bad_file = aris.run_voice({"id": "VN-2", "voice": {"say": "a", "noise": ("../밖.wav", 5.0)}, "checks": nc}, c["voice"], {"suite_dir": vdir})
+assert "소음 파일이 없음" in bad_file[0][0], bad_file
 print("음성 TC 판정 OK")
 
 print("\n모든 셀프 테스트 통과")
