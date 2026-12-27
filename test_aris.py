@@ -968,6 +968,31 @@ cdir = Path(tempfile.mkdtemp())
 for tid, db in (("VN-3", 0.0), ("VN-4", -5.0)):  # 같은 문장·다른 소음 → 합성은 한 번만 (인터넷이 끊겨도, 말소리도 똑같이)
     aris.run_voice({"id": tid, "voice": {"say": "소리 좀 줄여 줘", "noise": ("백색", db)}, "checks": nc}, c["voice"], {"suite_dir": cdir})
 assert calls == ["소리 좀 줄여 줘"], calls
+# 반복 실행 (v0.8): 회차마다 결과를 모아 통과율로 판정
+rv, rc = voice.parse([["말하기", "서울역까지 가는 길 알려 줘"], ["소음", "백색", "5dB"], ["반복", "10"]],
+                     [["인식", "서울역까지 가는 길 알려 줘"], ["통과율", "80%"]])
+assert rv["repeat"] == 10 and ("통과율", 80.0) in rc
+for bad in ([["말하기", "a"], ["반복", "1"]], [["말하기", "a"], ["반복", "100"]]):
+    try:
+        voice.parse(bad, [["인식", "a"]]); raise AssertionError(bad)
+    except ValueError:
+        pass
+try:
+    voice.parse([["말하기", "a"]], [["인식", "a"], ["통과율", "80%"]]); raise AssertionError("반복 없이 통과율")
+except ValueError:
+    pass
+for n in range(1, 11):  # 3·6·9회만 틀림 → 7/10 = 70%
+    heard[f"VR-1_{n}회_소음5dB"] = ("호요까지 가는 길 알려줘" if n % 3 == 0 else "서울역까지 가는 길 알려줘", 2.0)
+calls.clear()
+rr = aris.run_voice({"id": "VR-1", "voice": rv, "checks": rc}, c["voice"], {"suite_dir": cdir})
+assert rr[0] and rr[0][0].startswith("통과율 70% (7/10, 기준 80% 이상)"), rr[0]
+assert "3회 NG 호요까지" in rr[1] and rr[2].endswith("VR-1_3회_소음5dB.wav") and calls == ["서울역까지 가는 길 알려 줘"], (rr, calls)
+qv, qc = voice.parse([["말하기", "정지"], ["반복", "5"]], [["인식정확", "정지"]])
+for n in range(1, 6):
+    heard[f"VR-2_{n}회"] = ("정지", 1.0)
+calls.clear()
+rq = aris.run_voice({"id": "VR-2", "voice": qv, "checks": qc}, c["voice"], {"suite_dir": cdir})
+assert rq[0] == [] and "통과율: 100% (5/5" in rq[1] and len(calls) == 5, (rq, calls)  # 소음 없으면 말 빠르기 5가지
 print("음성 TC 판정 OK")
 
 print("\n모든 셀프 테스트 통과")

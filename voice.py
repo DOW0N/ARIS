@@ -1,8 +1,8 @@
 """음성 TC: 문장 → 합성 음성(wav) → 음성 인식(Whisper) → 판정.
 
-절차:      말하기 | 문장        음성파일 | 경로      소음 | 백색·분홍·파일경로 | 10dB (선택)
+절차:      말하기 | 문장        음성파일 | 경로      소음 | 백색·분홍·파일경로 | 10dB (선택)   반복 | 10 (선택)
 기대 결과: 인식 | 문장 (오류율 기준)   인식정확 | 문장   포함 | 단어   없음 | 단어
-           응답시간 | n초 이하   오류율 | n% 이하
+           응답시간 | n초 이하   오류율 | n% 이하   통과율 | 80% 이상 (반복할 때)
 """
 import re
 import time
@@ -10,7 +10,8 @@ from pathlib import Path
 
 PROC = {"말하기", "음성파일"}
 NOISES = {"백색": "white", "분홍": "pink"}
-CHECKS = {"인식", "인식정확", "포함", "없음", "응답시간", "오류율"}
+CHECKS = {"인식", "인식정확", "포함", "없음", "응답시간", "오류율", "통과율"}
+SPEEDS = [1, 0.95, 1.05, 0.9, 1.1]  # 소음 없이 반복할 때 말 빠르기를 조금씩 바꿔 자연스러운 차이를 만든다
 
 
 def parse(proc, expect):
@@ -19,7 +20,10 @@ def parse(proc, expect):
     if len(src) != 1 or len(src[0]) < 2:
         raise ValueError("음성 TC 절차는 '말하기 | 문장' 또는 '음성파일 | 경로' 한 줄이어야 함")
     noise = [p for p in proc if p[0] == "소음"]
-    extra = [p for p in proc if p[0] not in PROC and p[0] != "소음"]
+    rep = [p for p in proc if p[0] == "반복"]
+    extra = [p for p in proc if p[0] not in PROC and p[0] not in ("소음", "반복")]
+    if len(rep) > 1 or (rep and not re.fullmatch(r"\s*([2-9]|[1-4]\d|50)\s*(회|번)?\s*", rep[0][1] if len(rep[0]) > 1 else "")):
+        raise ValueError("반복 횟수는 2~50 사이 숫자로 적어 주세요 (예: 반복 | 10)")
     if extra or len(noise) > 1 or (noise and len(noise[0]) < 2):
         raise ValueError("음성 TC 절차에 쓸 수 있는 것: 말하기 | 문장, 음성파일 | 경로, 소음 | 백색(또는 분홍·소음 파일) | 10dB")
     if noise:
@@ -32,17 +36,21 @@ def parse(proc, expect):
         if p[0] not in CHECKS or (len(p) < 2 and p[0] != "응답시간"):
             raise ValueError(f"음성에서 쓸 수 없는 기대 결과: {' | '.join(p)} (쓸 수 있는 것: {', '.join(sorted(CHECKS))})")
         arg = p[1] if len(p) > 1 else ""
-        if p[0] in ("응답시간", "오류율"):
+        if p[0] in ("응답시간", "오류율", "통과율"):
             m = re.search(r"\d+(\.\d+)?", arg)
-            if not m and p[0] == "오류율":
-                raise ValueError(f"'오류율'에는 숫자가 필요함: {arg}")
+            if not m and p[0] in ("오류율", "통과율"):
+                raise ValueError(f"'{p[0]}'에는 숫자가 필요함: {arg}")
             arg = float(m[0]) if m else None  # 응답시간에 숫자가 없으면 설정의 '응답 시간 기준'을 쓴다
         checks.append((p[0], arg))
-    if not checks:
+    if not [k for k, _ in checks if k != "통과율"]:
         raise ValueError("음성 TC는 기대 결과가 한 줄 이상 필요함 (예: 인식 | 문장)")
+    if any(k == "통과율" for k, _ in checks) and not rep:
+        raise ValueError("'통과율'은 '반복 | 횟수'와 함께 써야 해요")
     v = {"say": src[0][1]} if src[0][0] == "말하기" else {"file": src[0][1]}
     if noise:
         v["noise"] = noise
+    if rep:
+        v["repeat"] = int(re.search(r"\d+", rep[0][1])[0])
     return v, checks
 
 
@@ -268,37 +276,60 @@ def stt(path, cfg):
     return text, time.perf_counter() - t
 
 
+def _once(case, cfg, base, out_dir, n):
+    """한 번 말하고 인식한다. n = 반복 회차(0부터). (실패 사유, 인식 문장, 걸린 초, 음성 파일)"""
+    v, tag = case["voice"], case["id"] + (f"_{n + 1}회" if "repeat" in case["voice"] else "")
+    if "file" in v:
+        wav = (base / v["file"]).resolve()
+        if base.resolve() not in wav.parents or not wav.is_file():
+            return [f"음성 파일이 없음(TC 폴더 안의 파일만 가능): {v['file']}"], "", 0, None
+    else:
+        c = cfg if "noise" in v or n == 0 else dict(cfg, speed=float(cfg.get("speed") or 1) * SPEEDS[n % len(SPEEDS)])
+        wav = out_dir / f"{tag}.{'mp3' if is_edge(c) else 'wav'}"
+        cached(v["say"], wav, c, base / ".voice_cache")
+    if "noise" in v:
+        kind, snr = v["noise"]
+        nf = None
+        if kind not in NOISES:  # 소음 이름이 아니면 TC 폴더 안의 소음 파일 (예: noise/car.wav)
+            nf = (base / kind).resolve()
+            if base.resolve() not in nf.parents or not nf.is_file():
+                return [f"소음 파일이 없음(TC 폴더 안의 파일만 가능, 또는 백색·분홍): {kind}"], "", 0, None
+        noisy = out_dir / f"{tag}_소음{snr:g}dB.wav"
+        seed = sum(case["id"].encode()) + n  # 반복할 때마다 소음 모양이 바뀐다
+        save_wav(noisy, mix(load_audio(wav), NOISES.get(kind), snr, nf, seed))
+        wav = noisy
+    heard, secs = stt(wav, cfg)
+    checks = [(k, a) for k, a in case["checks"] if k != "통과율"]
+    return judge(checks, v.get("say"), heard, secs, cfg), heard, secs, str(wav)
+
+
 def run_voice(case, cfg, ctx):
     """aris.RUNNERS 형식: (실패 사유 목록, 증거 문자열, 첨부 파일)."""
     base = Path(ctx["suite_dir"])
     out_dir = Path(ctx.get("artifacts") or base / "voice_out")  # 웹 실행이면 실행 기록 폴더, 아니면 voice_out
     out_dir.mkdir(parents=True, exist_ok=True)
+    v = case["voice"]
+    said = v.get("say") or v.get("file")
+    noise = f"\n소음: {v['noise'][0]} {v['noise'][1]:g}dB" if "noise" in v else ""
+    runs = []
     try:
-        if "file" in case["voice"]:
-            wav = (base / case["voice"]["file"]).resolve()
-            if base.resolve() not in wav.parents or not wav.is_file():
-                return [f"음성 파일이 없음(TC 폴더 안의 파일만 가능): {case['voice']['file']}"], "", None
-        else:
-            wav = out_dir / f"{case['id']}.{'mp3' if is_edge(cfg) else 'wav'}"
-            cached(case["voice"]["say"], wav, cfg, base / ".voice_cache")
-        if "noise" in case["voice"]:
-            kind, snr = case["voice"]["noise"]
-            nf = None
-            if kind not in NOISES:  # 소음 이름이 아니면 TC 폴더 안의 소음 파일 (예: noise/car.wav)
-                nf = (base / kind).resolve()
-                if base.resolve() not in nf.parents or not nf.is_file():
-                    return [f"소음 파일이 없음(TC 폴더 안의 파일만 가능, 또는 백색·분홍): {kind}"], "", None
-            noisy = out_dir / f"{case['id']}_소음{snr:g}dB.wav"
-            seed = sum(case["id"].encode())
-            save_wav(noisy, mix(load_audio(wav), NOISES.get(kind), snr, nf, seed))
-            wav = noisy
-        heard, secs = stt(wav, cfg)
-    except Exception as e:  # 설치·화자 문제는 결함이 아니라 환경 문제로 보이게 사유에 그대로 남긴다
+        for n in range(v.get("repeat", 1)):
+            errs, heard, secs, wav = _once(case, cfg, base, out_dir, n)
+            if wav is None:
+                return errs, "", None
+            runs.append((errs, heard, secs, wav))
+            print(f"    인식{f' {n + 1}회' if 'repeat' in v else ''}: {heard}  ({secs:.1f}초)")
+    except Exception as e:  # 설치·화자·인터넷 문제는 결함이 아니라 환경 문제로 보이게 사유에 그대로 남긴다
         return [f"음성 처리 실패 ({type(e).__name__}): {e}"], "", None
-    said = case["voice"].get("say")
-    errs = judge(case["checks"], said, heard, secs, cfg)
-    evidence = f"말한 문장: {said or case['voice']['file']}\n인식 결과: {heard}\n응답 시간: {secs:.1f}초"
-    if "noise" in case["voice"]:
-        evidence += f"\n소음: {case['voice']['noise'][0]} {case['voice']['noise'][1]:g}dB"
-    print(f"    인식: {heard}  ({secs:.1f}초)")
-    return errs, evidence, str(wav)  # 실패하면 Jira에 이 음성 파일이 첨부된다
+    if "repeat" not in v:
+        errs, heard, secs, wav = runs[0]
+        return errs, f"말한 문장: {said}\n인식 결과: {heard}\n응답 시간: {secs:.1f}초{noise}", wav
+    ok = sum(not r[0] for r in runs)
+    need = next((a for k, a in case["checks"] if k == "통과율"), float(cfg.get("pass_rate", 80)))
+    rate = round(ok / len(runs) * 100)
+    lines = [f"{i + 1}회 {'OK' if not r[0] else 'NG'} {r[1]} ({r[2]:.1f}초)" for i, r in enumerate(runs)]
+    evidence = (f"말한 문장: {said}\n통과율: {rate}% ({ok}/{len(runs)}, 기준 {need:g}% 이상)\n"
+                f"평균 응답 시간: {sum(r[2] for r in runs) / len(runs):.1f}초{noise}\n" + "\n".join(lines))
+    first_bad = next((r for r in runs if r[0]), None)
+    errs = [] if rate >= need else [f"통과율 {rate}% ({ok}/{len(runs)}, 기준 {need:g}% 이상) · 첫 실패: {first_bad[0][0]}"]
+    return errs, evidence, (first_bad or runs[0])[3]  # 실패하면 처음 틀린 회차의 음성을 Jira에 첨부
