@@ -1,6 +1,6 @@
 """음성 TC: 문장 → 합성 음성(wav) → 음성 인식(Whisper) → 판정.
 
-절차:      말하기 | 문장        음성파일 | 경로      소음 | 백색·분홍·파일경로 | 10dB (선택)   반복 | 10 (선택)
+절차:      말하기 | 문장        음성파일 | 경로      소음 | 백색·분홍·파일경로 | 10dB (선택)   반복 | 10 (선택)   화자 | 선희, 인준, Windows (선택)
 기대 결과: 인식 | 문장 (오류율 기준)   인식정확 | 문장   포함 | 단어   없음 | 단어
            응답시간 | n초 이하   오류율 | n% 이하   통과율 | 80% 이상 (반복할 때)
 """
@@ -21,7 +21,11 @@ def parse(proc, expect):
         raise ValueError("음성 TC 절차는 '말하기 | 문장' 또는 '음성파일 | 경로' 한 줄이어야 함")
     noise = [p for p in proc if p[0] == "소음"]
     rep = [p for p in proc if p[0] == "반복"]
-    extra = [p for p in proc if p[0] not in PROC and p[0] not in ("소음", "반복")]
+    who = [p for p in proc if p[0] == "화자"]
+    extra = [p for p in proc if p[0] not in PROC and p[0] not in ("소음", "반복", "화자")]
+    speakers = [x.strip() for x in who[0][1].split(",") if x.strip()] if who and len(who[0]) > 1 else []
+    if len(who) > 1 or (who and not speakers):
+        raise ValueError("화자는 한 줄에 쉼표로 적어 주세요 (예: 화자 | 선희, 인준, Windows)")
     if len(rep) > 1 or (rep and not re.fullmatch(r"\s*([2-9]|[1-4]\d|50)\s*(회|번)?\s*", rep[0][1] if len(rep[0]) > 1 else "")):
         raise ValueError("반복 횟수는 2~50 사이 숫자로 적어 주세요 (예: 반복 | 10)")
     if extra or len(noise) > 1 or (noise and len(noise[0]) < 2):
@@ -51,7 +55,20 @@ def parse(proc, expect):
         v["noise"] = noise
     if rep:
         v["repeat"] = int(re.search(r"\d+", rep[0][1])[0])
+    if speakers:
+        if "file" in v:
+            raise ValueError("'화자'는 '말하기'(합성 음성)와 함께만 쓸 수 있어요")
+        v["speakers"] = speakers
     return v, checks
+
+
+def speaker_cfg(cfg, who):
+    """'선희'·'인준'·ko-KR-… → Edge 음성, 'Windows' → Windows 기본 음성."""
+    if not who:
+        return cfg
+    if who.lower() in ("windows", "윈도우", "기본"):
+        return dict(cfg, tts="Windows 기본", voice="기본")
+    return dict(cfg, tts="Edge", voice=who)
 
 
 SINO = dict(zip("영공일이삼사오육칠팔구", [0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9]))
@@ -276,9 +293,10 @@ def stt(path, cfg):
     return text, time.perf_counter() - t
 
 
-def _once(case, cfg, base, out_dir, n):
+def _once(case, cfg, base, out_dir, n, who=None):
     """한 번 말하고 인식한다. n = 반복 회차(0부터). (실패 사유, 인식 문장, 걸린 초, 음성 파일)"""
-    v, tag = case["voice"], case["id"] + (f"_{n + 1}회" if "repeat" in case["voice"] else "")
+    v = case["voice"]
+    tag = case["id"] + (f"_{who}" if who else "") + (f"_{n + 1}회" if "repeat" in v else "")
     if "file" in v:
         wav = (base / v["file"]).resolve()
         if base.resolve() not in wav.parents or not wav.is_file():
@@ -304,32 +322,41 @@ def _once(case, cfg, base, out_dir, n):
 
 
 def run_voice(case, cfg, ctx):
-    """aris.RUNNERS 형식: (실패 사유 목록, 증거 문자열, 첨부 파일)."""
+    """aris.RUNNERS 형식: (실패 사유 목록, 증거 문자열, 첨부 파일). 화자 × 반복 회차만큼 돌린다."""
     base = Path(ctx["suite_dir"])
     out_dir = Path(ctx.get("artifacts") or base / "voice_out")  # 웹 실행이면 실행 기록 폴더, 아니면 voice_out
     out_dir.mkdir(parents=True, exist_ok=True)
     v = case["voice"]
     said = v.get("say") or v.get("file")
     noise = f"\n소음: {v['noise'][0]} {v['noise'][1]:g}dB" if "noise" in v else ""
-    runs = []
+    groups = {}
     try:
-        for n in range(v.get("repeat", 1)):
-            errs, heard, secs, wav = _once(case, cfg, base, out_dir, n)
-            if wav is None:
-                return errs, "", None
-            runs.append((errs, heard, secs, wav))
-            print(f"    인식{f' {n + 1}회' if 'repeat' in v else ''}: {heard}  ({secs:.1f}초)")
+        for who in v.get("speakers") or [None]:
+            for n in range(v.get("repeat", 1)):
+                errs, heard, secs, wav = _once(case, speaker_cfg(cfg, who), base, out_dir, n, who)
+                if wav is None:
+                    return errs, "", None
+                groups.setdefault(who, []).append((errs, heard, secs, wav))
+                label = " ".join(x for x in (who, f"{n + 1}회" if "repeat" in v else "") if x)
+                print(f"    인식{f' {label}' if label else ''}: {heard}  ({secs:.1f}초)")
     except Exception as e:  # 설치·화자·인터넷 문제는 결함이 아니라 환경 문제로 보이게 사유에 그대로 남긴다
         return [f"음성 처리 실패 ({type(e).__name__}): {e}"], "", None
-    if "repeat" not in v:
-        errs, heard, secs, wav = runs[0]
+    if "repeat" not in v and "speakers" not in v:
+        errs, heard, secs, wav = groups[None][0]
         return errs, f"말한 문장: {said}\n인식 결과: {heard}\n응답 시간: {secs:.1f}초{noise}", wav
-    ok = sum(not r[0] for r in runs)
-    need = next((a for k, a in case["checks"] if k == "통과율"), float(cfg.get("pass_rate", 80)))
-    rate = round(ok / len(runs) * 100)
-    lines = [f"{i + 1}회 {'OK' if not r[0] else 'NG'} {r[1]} ({r[2]:.1f}초)" for i, r in enumerate(runs)]
-    evidence = (f"말한 문장: {said}\n통과율: {rate}% ({ok}/{len(runs)}, 기준 {need:g}% 이상)\n"
-                f"평균 응답 시간: {sum(r[2] for r in runs) / len(runs):.1f}초{noise}\n" + "\n".join(lines))
-    first_bad = next((r for r in runs if r[0]), None)
-    errs = [] if rate >= need else [f"통과율 {rate}% ({ok}/{len(runs)}, 기준 {need:g}% 이상) · 첫 실패: {first_bad[0][0]}"]
-    return errs, evidence, (first_bad or runs[0])[3]  # 실패하면 처음 틀린 회차의 음성을 Jira에 첨부
+    need = next((a for k, a in case["checks"] if k == "통과율"),
+                float(cfg.get("pass_rate", 80)) if "repeat" in v else 100.0)
+    errs, lines, bad_wav = [], [f"말한 문장: {said}"], None
+    for who, runs in groups.items():
+        ok = sum(not r[0] for r in runs)
+        rate = round(ok / len(runs) * 100)
+        name = f"[{who}] " if who else ""
+        lines.append(f"{name}통과율: {rate}% ({ok}/{len(runs)}, 기준 {need:g}% 이상) · 평균 응답 {sum(r[2] for r in runs) / len(runs):.1f}초")
+        lines += [f"  {i + 1}회 {'OK' if not r[0] else 'NG'} {r[1]} ({r[2]:.1f}초)" if "repeat" in v
+                  else f"  {'OK' if not r[0] else 'NG'} {r[1]} ({r[2]:.1f}초)" for i, r in enumerate(runs)]
+        first_bad = next((r for r in runs if r[0]), None)
+        if rate < need:
+            errs.append(f"{name}통과율 {rate}% ({ok}/{len(runs)}, 기준 {need:g}% 이상) · 첫 실패: {first_bad[0][0]}")
+            bad_wav = bad_wav or first_bad[3]
+    first = next(iter(groups.values()))[0][3]
+    return errs, "\n".join(lines) + noise, bad_wav or first  # 실패하면 처음 틀린 화자·회차의 음성을 Jira에 첨부
