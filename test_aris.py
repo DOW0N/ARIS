@@ -894,6 +894,7 @@ assert voice.cer("내일 아침 7시에 깨워 줘", "내일 아침 일곱 시�
 assert voice.cer("온도를 23도로 맞춰 줘", "온도를 이십삼 도로 맞춰 줘") == 0
 assert voice.plain("세종대로 백십 번지로") == voice.plain("세종대로 110번지로")
 assert "010" in voice.plain("공일공 일이삼사 오육칠팔로") and "5678" in voice.plain("공일공 일이삼사 오육칠팔로")
+assert voice.plain("010-12345678로") == voice.plain("공일공 일이삼사 오육칠팔로")
 assert voice.plain("일정 추가해 줘") == "일정추가해줘" and voice.plain("거실 불 켜 줘") == "거실불켜줘"  # 숫자 아닌 말은 그대로
 c = excel_tc.parse(os.path.join(os.path.dirname(os.path.abspath(aris.__file__)), "examples", "Voice_basic_TC.xlsx"))[0]
 assert len(c["cases"]) == 20 and c["voice"]["model"] == "small" and c["voice"]["max_secs"] == "3"
@@ -906,7 +907,9 @@ vdir = Path(tempfile.mkdtemp())
 r1 = aris.run_voice(vc["VC-001"], c["voice"], {"suite_dir": vdir})
 assert r1[0] == [] and "인식 결과: 거실 불 켜 줘" in r1[1] and r1[2].endswith("VC-001.wav"), r1  # 음성 파일이 첨부 대상
 e18 = aris.run_voice(vc["VC-018"], c["voice"], {"suite_dir": vdir})[0]
-assert any("'켜'가 인식 결과에 있으면 안 됨" in x for x in e18) and any("오류율 25.0%" in x for x in e18), e18
+assert any("'켜'가 인식 결과에 있으면 안 됨" in x for x in e18) and any("'꺼'가 인식 결과에 없음" in x for x in e18), e18
+heard["VC-018"] = ("히터 꺼져", 1.0)  # 12/27 실제 인식: 뜻(끄기)은 맞음 → 의도 기준 TC는 통과
+assert aris.run_voice(vc["VC-018"], c["voice"], {"suite_dir": vdir})[0] == []
 e20 = aris.run_voice(vc["VC-020"], c["voice"], {"suite_dir": vdir})[0]
 assert any("응답 시간 6.0초 (기준 5초 이하)" in x for x in e20) and any("인식 오류율" in x for x in e20), e20
 try:

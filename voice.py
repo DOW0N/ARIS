@@ -86,7 +86,7 @@ def digits(text):
 
 def plain(text):
     """띄어쓰기·문장부호를 빼고, 한글 숫자는 숫자로 바꿔 비교한다."""
-    return re.sub(r"[\s.,!?~'\"·…]", "", digits(text or ""))
+    return re.sub(r"[\s.,!?~'\"·…\-]", "", digits(text or ""))  # '010-1234' 같은 붙임표도 무시
 
 
 def cer(expected, actual):
