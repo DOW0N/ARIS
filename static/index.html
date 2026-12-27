@@ -485,6 +485,7 @@ function detailOf(run) {
               <img src="/runs/${esc(run.id)}/shot/${esc(r.screenshot)}" alt="${esc(r.id)} 실패 화면" loading="lazy"></a></div>` : ""}</td>
           <td><span class="chip ${BADGE[r.state][1]}">${BADGE[r.state][0]}</span></td>
           <td>${r.issue ? (info.jira_url ? `<a href="${esc(info.jira_url)}/browse/${esc(r.issue)}" target="_blank">${esc(r.issue)}</a>` : esc(r.issue))
+                        : r.issue_error && /이슈 등록 안 함|보류/.test(r.issue_error) ? `<span class="chip warn">등록 보류</span>`
                         : r.issue_error ? `<span class="chip warn">등록 실패</span>`
                         : r.state === "fail" && !info.jira_url ? `<span class="note">dry-run</span>` : ""}</td></tr>`).join("")
         : `<tr><td colspan="5" class="note" style="text-align:center;padding:40px">${run.status === "queued" ? "실행 대기 중이에요" : "해당하는 결과가 없어요"}</td></tr>`}

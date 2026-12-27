@@ -9,3 +9,5 @@ dist/
 *.spec
 ios_dump/
 logs/
+.voice_cache/
+voice_out/

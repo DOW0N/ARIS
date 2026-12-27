@@ -961,6 +961,13 @@ rn = aris.run_voice({"id": "VN-1", "voice": nv, "checks": nc}, c["voice"], {"sui
 assert rn[0] == [] and rn[2].endswith("VN-1_소음5dB.wav") and "소음: 백색 5dB" in rn[1], rn
 bad_file = aris.run_voice({"id": "VN-2", "voice": {"say": "a", "noise": ("../밖.wav", 5.0)}, "checks": nc}, c["voice"], {"suite_dir": vdir})
 assert "소음 파일이 없음" in bad_file[0][0], bad_file
+calls = []
+voice.tts = lambda text, out, cfg: (calls.append(text), open(out, "wb").write(b"0" * 2000))
+heard["VN-3_소음0dB"] = heard["VN-4_소음-5dB"] = ("소리 좀 줄여 줘", 0.8)
+cdir = Path(tempfile.mkdtemp())
+for tid, db in (("VN-3", 0.0), ("VN-4", -5.0)):  # 같은 문장·다른 소음 → 합성은 한 번만 (인터넷이 끊겨도, 말소리도 똑같이)
+    aris.run_voice({"id": tid, "voice": {"say": "소리 좀 줄여 줘", "noise": ("백색", db)}, "checks": nc}, c["voice"], {"suite_dir": cdir})
+assert calls == ["소리 좀 줄여 줘"], calls
 print("음성 TC 판정 OK")
 
 print("\n모든 셀프 테스트 통과")

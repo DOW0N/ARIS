@@ -140,6 +140,21 @@ def tts_edge(text, out, cfg):
         raise RuntimeError("Edge 음성 파일이 만들어지지 않음 (인터넷 연결을 확인하세요)")
 
 
+def cached(text, out, cfg, cache_dir):
+    """같은 문장·음성·화자·속도면 한 번 만든 음성을 다시 쓴다.
+    소음 단계만 바꾼 TC들이 똑같은 말소리로 비교되고, Edge처럼 인터넷이 필요한 음성도 두 번째부터는 끊겨도 된다."""
+    import hashlib
+    import shutil
+    key = "|".join(str(x) for x in (text, cfg.get("tts"), cfg.get("voice"), cfg.get("speed") or 1))
+    hit = Path(cache_dir) / f"{hashlib.sha1(key.encode()).hexdigest()[:16]}{Path(out).suffix}"
+    if not hit.is_file():
+        tts(text, out, cfg)
+        hit.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(out, hit)
+    elif Path(out) != hit:
+        shutil.copyfile(hit, out)
+
+
 def tts(text, out, cfg):
     """Windows 기본 음성(SAPI)으로 wav를 만든다. 한국어 화자가 없으면 RuntimeError."""
     if is_edge(cfg):
@@ -265,7 +280,7 @@ def run_voice(case, cfg, ctx):
                 return [f"음성 파일이 없음(TC 폴더 안의 파일만 가능): {case['voice']['file']}"], "", None
         else:
             wav = out_dir / f"{case['id']}.{'mp3' if is_edge(cfg) else 'wav'}"
-            tts(case["voice"]["say"], wav, cfg)
+            cached(case["voice"]["say"], wav, cfg, base / ".voice_cache")
         if "noise" in case["voice"]:
             kind, snr = case["voice"]["noise"]
             nf = None
