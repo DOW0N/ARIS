@@ -244,6 +244,10 @@ python excel_tc.py --convert TC.xlsx
 
 ![음성 20/20](docs/images/voice_edge_20of20.png)
 
+| 실패 시 Jira 자동 등록 (QA-145): 재현 절차 · 인식 결과 · **음성 파일(mp3) 첨부** |
+|---|
+| ![QA-145](docs/images/voice_jira_qa145.png) |
+
 - **배운 점**: 짧은 명령은 한 글자만 달라도 오류율이 크게 튑니다(4글자 중 1글자 = 25%). 명령어 TC는 문장 전체 비교보다 *핵심 단어(의도)를 확인*하는 쪽이 목적에 맞습니다.
 
 
