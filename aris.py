@@ -20,6 +20,7 @@ import requests
 import yaml
 
 ARTIFACTS = Path("artifacts")  # 실패 스크린샷 저장 위치
+KIND_KO = {"web": "웹", "app": "앱", "api": "API", "script": "스크립트", "voice": "음성"}
 
 
 def load_env(path):
@@ -828,7 +829,7 @@ def issue_fields(case, cfg, errors, evidence, project):
     if case.get("severity"):
         env_lines.append(f"중요도: {case['severity']}")
     desc = "\n".join([
-        f"*테스트 유형:* {kind}",
+        f"*테스트 유형:* {KIND_KO.get(kind, kind)}",
         "h3. 테스트 환경", *[f"* {x}" for x in env_lines],
         *(["h3. 사전조건", case["precondition"]] if case.get("precondition") else []),
         "h3. 재현 절차", *[f"# {s}" for s in steps],
