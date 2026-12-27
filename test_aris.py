@@ -994,19 +994,20 @@ calls.clear()
 rq = aris.run_voice({"id": "VR-2", "voice": qv, "checks": qc}, c["voice"], {"suite_dir": cdir})
 assert rq[0] == [] and "통과율: 100% (5/5" in rq[1] and len(calls) == 5, (rq, calls)  # 소음 없으면 말 빠르기 5가지
 # 여러 화자 (v0.8): 화자마다 따로 판정, 틀린 화자만 사유에
-sv, sc = voice.parse([["말하기", "창문 닫아 줘"], ["화자", "선희, 인준, Windows"]], [["포함", "닫아"]])
-assert sv["speakers"] == ["선희", "인준", "Windows"]
+sv, sc = voice.parse([["말하기", "창문 닫아 줘"], ["화자", "유진, 진우, Windows"]], [["포함", "닫아"]])
+assert sv["speakers"] == ["유진", "진우", "Windows"]
 try:
     voice.parse([["음성파일", "a.wav"], ["화자", "선희"]], [["포함", "a"]]); raise AssertionError("녹음 파일엔 화자 불가")
 except ValueError:
     pass
 used = []
 voice.tts = lambda text, out, cfg: (used.append((cfg.get("tts"), cfg.get("voice"))), open(out, "wb").write(b"0" * 2000))
-heard.update({"VS-1_선희": ("창문 닫아줘", 2.0), "VS-1_인준": ("창문 열어줘", 2.0), "VS-1_Windows": ("창문 닫아줘", 2.0)})
+heard.update({"VS-1_유진": ("창문 닫아줘", 2.0), "VS-1_진우": ("창문 열어줘", 2.0), "VS-1_Windows": ("창문 닫아줘", 2.0)})
 rs = aris.run_voice({"id": "VS-1", "voice": sv, "checks": sc}, c["voice"], {"suite_dir": Path(tempfile.mkdtemp())})
-assert len(rs[0]) == 1 and rs[0][0].startswith("[인준] 통과율 0% (0/1"), rs[0]
-assert "[선희] 통과율: 100%" in rs[1] and rs[2].endswith("VS-1_인준.mp3"), rs
-assert used == [("Edge", "선희"), ("Edge", "인준"), ("Windows 기본", "기본")], used
+assert len(rs[0]) == 1 and rs[0][0].startswith("[진우] 통과율 0% (0/1"), rs[0]
+assert "[유진] 통과율: 100%" in rs[1] and rs[2].endswith("VS-1_진우.mp3"), rs
+assert used == [("Edge", "유진"), ("Edge", "진우"), ("Windows 기본", "기본")], used
+assert voice.EDGE_VOICES["유진"] == "ko-KR-SunHiNeural" and voice.EDGE_VOICES["진우"] == "ko-KR-InJoonNeural"
 print("음성 TC 판정 OK")
 
 print("\n모든 셀프 테스트 통과")

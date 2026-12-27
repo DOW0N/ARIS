@@ -1,6 +1,6 @@
 """음성 TC: 문장 → 합성 음성(wav) → 음성 인식(Whisper) → 판정.
 
-절차:      말하기 | 문장        음성파일 | 경로      소음 | 백색·분홍·파일경로 | 10dB (선택)   반복 | 10 (선택)   화자 | 선희, 인준, Windows (선택)
+절차:      말하기 | 문장        음성파일 | 경로      소음 | 백색·분홍·파일경로 | 10dB (선택)   반복 | 10 (선택)   화자 | 유진, 진우, Windows (선택)
 기대 결과: 인식 | 문장 (오류율 기준)   인식정확 | 문장   포함 | 단어   없음 | 단어
            응답시간 | n초 이하   오류율 | n% 이하   통과율 | 80% 이상 (반복할 때)
 """
@@ -25,7 +25,7 @@ def parse(proc, expect):
     extra = [p for p in proc if p[0] not in PROC and p[0] not in ("소음", "반복", "화자")]
     speakers = [x.strip() for x in who[0][1].split(",") if x.strip()] if who and len(who[0]) > 1 else []
     if len(who) > 1 or (who and not speakers):
-        raise ValueError("화자는 한 줄에 쉼표로 적어 주세요 (예: 화자 | 선희, 인준, Windows)")
+        raise ValueError("화자는 한 줄에 쉼표로 적어 주세요 (예: 화자 | 유진, 진우, Windows)")
     if len(rep) > 1 or (rep and not re.fullmatch(r"\s*([2-9]|[1-4]\d|50)\s*(회|번)?\s*", rep[0][1] if len(rep[0]) > 1 else "")):
         raise ValueError("반복 횟수는 2~50 사이 숫자로 적어 주세요 (예: 반복 | 10)")
     if extra or len(noise) > 1 or (noise and len(noise[0]) < 2):
@@ -63,7 +63,7 @@ def parse(proc, expect):
 
 
 def speaker_cfg(cfg, who):
-    """'선희'·'인준'·ko-KR-… → Edge 음성, 'Windows' → Windows 기본 음성."""
+    """'유진'(여성)·'진우'(남성)·ko-KR-… → Edge 음성, 'Windows' → Windows 기본 음성."""
     if not who:
         return cfg
     if who.lower() in ("windows", "윈도우", "기본"):
@@ -147,7 +147,8 @@ def judge(checks, said, heard, secs, cfg):
 
 
 # ---------------- 합성(TTS) · 인식(STT) ----------------
-EDGE_VOICES = {"선희": "ko-KR-SunHiNeural", "sunhi": "ko-KR-SunHiNeural", "인준": "ko-KR-InJoonNeural", "injoon": "ko-KR-InJoonNeural"}
+EDGE_VOICES = {"유진": "ko-KR-SunHiNeural", "진우": "ko-KR-InJoonNeural",  # ARIS에서 부르는 이름: 유진(여성)·진우(남성)
+               "선희": "ko-KR-SunHiNeural", "sunhi": "ko-KR-SunHiNeural", "인준": "ko-KR-InJoonNeural", "injoon": "ko-KR-InJoonNeural"}
 
 
 def is_edge(cfg):
