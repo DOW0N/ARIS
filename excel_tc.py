@@ -39,7 +39,7 @@ THREE_PART = {"입력": "입력 | 대상 | 값", "선택": "선택 | 목록 | �
 SETTINGS = {"API 주소": ("api", "base_url"), "웹 주소": ("web", "base_url"), "Appium 서버": ("app", "server")}
 VOICE_SETTINGS = {"음성 합성": "tts", "합성 화자": "voice", "음성 인식": "model", "인식 언어": "lang",
                   "입력 방식": "input", "허용 오류율": "max_cer", "응답 시간 기준": "max_secs", "음성 파일 저장": "keep", "말하기 속도": "speed",
-                  "반복 통과 기준": "pass_rate"}
+                  "반복 통과 기준": "pass_rate", "호출어": "wake"}
 APP_SETTINGS = {"앱 파일": "appium:app", "앱 패키지": "appium:appPackage", "앱 시작 화면": "appium:appActivity",
                 "기기 이름": "appium:deviceName", "번들 ID": "appium:bundleId", "OS 버전": "appium:platformVersion",
                 "플랫폼": "platformName", "기기 UDID": "appium:udid"}  # 쉬운 이름 → Appium 설정 이름

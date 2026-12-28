@@ -1,8 +1,8 @@
 """음성 TC: 문장 → 합성 음성(wav) → 음성 인식(Whisper) → 판정.
 
-절차:      말하기 | 문장        음성파일 | 경로      소음 | 백색·분홍·파일경로 | 10dB (선택)   반복 | 10 (선택)   화자 | 유진, 진우, Windows (선택)
+절차:      말하기 | 문장        음성파일 | 경로      소음 | 백색·분홍·파일경로 | 10dB (선택)   반복 | 10 (선택)   화자 | 유진, 진우, Windows (선택)   호출어 | 붙임 (선택)
 기대 결과: 인식 | 문장 (오류율 기준)   인식정확 | 문장   포함 | 단어   없음 | 단어
-           응답시간 | n초 이하   오류율 | n% 이하   통과율 | 80% 이상 (반복할 때)
+           응답시간 | n초 이하   오류율 | n% 이하   통과율 | 80% 이상 (반복할 때)   호출 | 감지·무시
 """
 import re
 import time
@@ -10,7 +10,7 @@ from pathlib import Path
 
 PROC = {"말하기", "음성파일"}
 NOISES = {"백색": "white", "분홍": "pink"}
-CHECKS = {"인식", "인식정확", "포함", "없음", "응답시간", "오류율", "통과율"}
+CHECKS = {"인식", "인식정확", "포함", "없음", "응답시간", "오류율", "통과율", "호출"}
 SPEEDS = [1, 0.95, 1.05, 0.9, 1.1]  # 소음 없이 반복할 때 말 빠르기를 조금씩 바꿔 자연스러운 차이를 만든다
 
 
@@ -22,7 +22,8 @@ def parse(proc, expect):
     noise = [p for p in proc if p[0] == "소음"]
     rep = [p for p in proc if p[0] == "반복"]
     who = [p for p in proc if p[0] == "화자"]
-    extra = [p for p in proc if p[0] not in PROC and p[0] not in ("소음", "반복", "화자")]
+    wake = [p for p in proc if p[0] == "호출어"]
+    extra = [p for p in proc if p[0] not in PROC and p[0] not in ("소음", "반복", "화자", "호출어")]
     speakers = [x.strip() for x in who[0][1].split(",") if x.strip()] if who and len(who[0]) > 1 else []
     if len(who) > 1 or (who and not speakers):
         raise ValueError("화자는 한 줄에 쉼표로 적어 주세요 (예: 화자 | 유진, 진우, Windows)")
@@ -40,6 +41,8 @@ def parse(proc, expect):
         if p[0] not in CHECKS or (len(p) < 2 and p[0] != "응답시간"):
             raise ValueError(f"음성에서 쓸 수 없는 기대 결과: {' | '.join(p)} (쓸 수 있는 것: {', '.join(sorted(CHECKS))})")
         arg = p[1] if len(p) > 1 else ""
+        if p[0] == "호출" and arg not in ("감지", "무시"):
+            raise ValueError(f"'호출'은 감지 또는 무시로 적어 주세요 (예: 호출 | 감지): {arg}")
         if p[0] in ("응답시간", "오류율", "통과율"):
             m = re.search(r"\d+(\.\d+)?", arg)
             if not m and p[0] in ("오류율", "통과율"):
@@ -55,6 +58,10 @@ def parse(proc, expect):
         v["noise"] = noise
     if rep:
         v["repeat"] = int(re.search(r"\d+", rep[0][1])[0])
+    if wake:
+        if "file" in v:
+            raise ValueError("'호출어 | 붙임'은 '말하기'(합성 음성)와 함께만 쓸 수 있어요")
+        v["wake"] = True
     if speakers:
         if "file" in v:
             raise ValueError("'화자'는 '말하기'(합성 음성)와 함께만 쓸 수 있어요")
@@ -126,9 +133,33 @@ def cer(expected, actual):
     return round(prev[-1] / max(len(a), 1) * 100, 1)
 
 
+def wake_words(cfg):
+    """설정 '호출어' (쉼표로 여러 표기: 하이 아리스, Hi 아리스). 첫 번째가 실제로 말하는 표기."""
+    return [w.strip() for w in (cfg.get("wake") or "하이 아리스").split(",") if w.strip()]
+
+
+def strip_wake(heard, cfg):
+    """인식 문장이 호출어로 시작하면 (True, 호출어를 뗀 나머지), 아니면 (False, 그대로).
+    띄어쓰기·문장부호·대소문자는 무시한다 ('하이아리스,' 'Hi 아리스!' 모두 호출)."""
+    for w in wake_words(cfg):
+        chars = [re.escape(c) for c in re.sub(r"\s", "", w)]
+        m = re.match(r"\s*" + r"[\s,.!?~]*".join(chars) + r"[\s,.!?~]*", heard or "", re.I)
+        if m:
+            return True, heard[m.end():]
+    return False, heard
+
+
 def judge(checks, said, heard, secs, cfg):
-    """판정 실패 사유 목록 (비어 있으면 통과). 오류율만 쓰면 말한 문장 전체를 기준으로 본다."""
+    """판정 실패 사유 목록 (비어 있으면 통과). 오류율만 쓰면 말한 문장 전체를 기준으로 본다.
+    '호출' 판정이 있으면 호출어를 떼고 나머지(명령)로 다른 항목을 본다."""
     errs, limit = [], float(cfg.get("max_cer", 10))
+    if any(k == "호출" for k, _ in checks):
+        woke, heard = strip_wake(heard, cfg)
+        for k, arg in checks:
+            if k == "호출" and arg == "감지" and not woke:
+                errs.append(f"호출어 '{wake_words(cfg)[0]}'를 알아듣지 못함 · 인식: {heard}")
+            elif k == "호출" and arg == "무시" and woke:
+                errs.append(f"호출어가 아닌데 호출로 알아들음 · 인식: {wake_words(cfg)[0]} {heard}")
     limit = next((a for k, a in checks if k == "오류율"), limit)
     if said and any(k == "오류율" for k, _ in checks) and not any(k in ("인식", "인식정확") for k, _ in checks):
         checks = checks + [("인식", said)]
@@ -297,6 +328,8 @@ def stt(path, cfg):
 def _once(case, cfg, base, out_dir, n, who=None):
     """한 번 말하고 인식한다. n = 반복 회차(0부터). (실패 사유, 인식 문장, 걸린 초, 음성 파일)"""
     v = case["voice"]
+    if v.get("wake"):  # 호출어를 문장 앞에 붙여 말한다: '하이 아리스, 거실 불 켜 줘'
+        v = dict(v, say=f"{wake_words(cfg)[0]}, {v['say']}")
     tag = case["id"] + (f"_{who}" if who else "") + (f"_{n + 1}회" if "repeat" in v else "")
     if "file" in v:
         wav = (base / v["file"]).resolve()
@@ -319,7 +352,7 @@ def _once(case, cfg, base, out_dir, n, who=None):
         wav = noisy
     heard, secs = stt(wav, cfg)
     checks = [(k, a) for k, a in case["checks"] if k != "통과율"]
-    return judge(checks, v.get("say"), heard, secs, cfg), heard, secs, str(wav)
+    return judge(checks, case["voice"].get("say"), heard, secs, cfg), heard, secs, str(wav)
 
 
 def run_voice(case, cfg, ctx):
@@ -328,7 +361,7 @@ def run_voice(case, cfg, ctx):
     out_dir = Path(ctx.get("artifacts") or base / "voice_out")  # 웹 실행이면 실행 기록 폴더, 아니면 voice_out
     out_dir.mkdir(parents=True, exist_ok=True)
     v = case["voice"]
-    said = v.get("say") or v.get("file")
+    said = (f"{wake_words(cfg)[0]}, " if v.get("wake") else "") + (v.get("say") or v.get("file"))
     noise = f"\n소음: {v['noise'][0]} {v['noise'][1]:g}dB" if "noise" in v else ""
     groups = {}
     try:

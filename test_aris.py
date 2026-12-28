@@ -1008,6 +1008,26 @@ assert len(rs[0]) == 1 and rs[0][0].startswith("[진우] 통과율 0% (0/1"), rs
 assert "[유진] 통과율: 100%" in rs[1] and rs[2].endswith("VS-1_진우.mp3"), rs
 assert used == [("Edge", "유진"), ("Edge", "진우"), ("Windows 기본", "기본")], used
 assert voice.EDGE_VOICES["유진"] == "ko-KR-SunHiNeural" and voice.EDGE_VOICES["진우"] == "ko-KR-InJoonNeural"
+# 호출어 (v0.8): 호출어 붙여 말하기, 감지·무시 판정, 호출어 뗀 나머지로 명령 판정
+wcfg = dict(c["voice"], wake="하이 아리스, Hi 아리스")
+assert voice.strip_wake("하이아리스, 거실 불 켜줘", wcfg) == (True, "거실 불 켜줘")
+assert voice.strip_wake("Hi 아리스! 거실 불 켜줘", wcfg)[0] and not voice.strip_wake("하이 아이스 거실 불", wcfg)[0]
+wv, wc = voice.parse([["말하기", "거실 불 켜 줘"], ["호출어", "붙임"]], [["호출", "감지"], ["인식", "거실 불 켜 줘"]])
+said_texts = []
+voice.tts = lambda text, out, cfg: (said_texts.append(text), open(out, "wb").write(b"0" * 2000))
+heard.update({"VW-1": ("하이 아리스, 거실 불 켜줘.", 2.0), "VW-2": ("하이 아이스 거실 불 켜줘", 2.0), "VW-3": ("거실 불 켜줘", 2.0)})
+wd = Path(tempfile.mkdtemp())
+assert aris.run_voice({"id": "VW-1", "voice": wv, "checks": wc}, wcfg, {"suite_dir": wd})[0] == [] and said_texts == ["하이 아리스, 거실 불 켜 줘"]
+e2 = aris.run_voice({"id": "VW-2", "voice": wv, "checks": wc}, wcfg, {"suite_dir": wd})[0]
+assert e2 and e2[0].startswith("호출어 '하이 아리스'를 알아듣지 못함"), e2
+nv2, nc2 = voice.parse([["말하기", "거실 불 켜 줘"]], [["호출", "무시"]])
+assert aris.run_voice({"id": "VW-3", "voice": nv2, "checks": nc2}, wcfg, {"suite_dir": wd})[0] == []
+heard["VW-4"] = ("하이 아리스 거실 불 켜줘", 2.0)
+assert "호출어가 아닌데 호출로" in aris.run_voice({"id": "VW-4", "voice": nv2, "checks": nc2}, wcfg, {"suite_dir": wd})[0][0]
+try:
+    voice.parse([["말하기", "a"]], [["호출", "켜짐"]]); raise AssertionError("호출 값 검사")
+except ValueError:
+    pass
 print("음성 TC 판정 OK")
 
 print("\n모든 셀프 테스트 통과")
