@@ -1087,7 +1087,7 @@ def run_suite(suite, suite_dir, on_result=None):
             results.append({"id": case["id"], "type": kind, "name": case["name"],
                             "passed": not errors, "errors": errors, "screenshot": shot, "issue": issue,
                             "issue_error": issue_error, "step_count": len(case.get("steps", [])),
-                            **({"evidence": evidence} if kind == "voice" else {})})
+                            **({"evidence": evidence, "voice_stats": case.get("_stats")} if kind == "voice" else {})})
             if on_result:
                 on_result(results[-1])
     finally:

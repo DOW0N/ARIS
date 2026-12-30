@@ -466,6 +466,7 @@ function detailOf(run) {
     </div>
     <div class="progress" role="progressbar" aria-label="진행률" aria-valuenow="${p}" aria-valuemin="0" aria-valuemax="100"><div style="width:${p}%"></div></div>
     ${run.error ? `<p class="msg${run.status === "blocked" ? " warn" : ""}" style="margin:14px 18px">${esc(run.error)}${run.status === "blocked" ? ' <a href="#/settings">환경 점검 →</a>' : ""}</p>` : ""}
+    ${voiceSummary(run.results || [])}
     <div class="filters" role="group" aria-label="결과 필터">
       ${[["all", "전체"], ["fail", "실패"], ["invalid", "작성 오류·변환 필요"], ["pass", "통과"]]
         .map(([k, t]) => `<button type="button" data-f="${k}" aria-pressed="${filter === k}">${t} ${n[k]}</button>`).join("")}
@@ -490,6 +491,21 @@ function detailOf(run) {
                         : r.state === "fail" && !info.jira_url ? `<span class="note">dry-run</span>` : ""}</td></tr>`).join("")
         : `<tr><td colspan="5" class="note" style="text-align:center;padding:40px">${run.status === "queued" ? "실행 대기 중이에요" : "해당하는 결과가 없어요"}</td></tr>`}
       </tbody></table></div>`;
+}
+
+// 음성 TC 회차 결과를 소음 조건별 · 화자별로 합친 한 줄 요약 (리포트 표와 같은 계산)
+function voiceSummary(results) {
+  const by = { "소음": {}, "화자": {} };
+  for (const r of results) for (const st of r.voice_stats || [])
+    for (const [t, k] of [["소음", st.noise], ["화자", st.speaker]]) {
+      const v = (by[t][k] ||= [0, 0]); v[0] += st.ok; v[1] += st.total;
+    }
+  if (!Object.keys(by["화자"]).length) return "";
+  const db = (k) => k === "깨끗" ? [0, "", 0] : [1, k.split(" ")[0], -parseFloat(k.split(" ")[1])];
+  const cmp = (a, b) => { const x = db(a[0]), y = db(b[0]); return x[0] - y[0] || x[1].localeCompare(y[1]) || x[2] - y[2]; };
+  const line = (t) => Object.entries(by[t]).sort(t === "소음" ? cmp : undefined)
+    .map(([k, [ok, n]]) => `${esc(k)} <b>${pct(ok, n)}%</b> <span class="note">(${ok}/${n})</span>`).join(" · ");
+  return `<div class="meta" style="margin:12px 18px">음성 인식률 — ${Object.keys(by["소음"]).length > 1 ? `소음별: ${line("소음")}<br>` : ""}화자별: ${line("화자")}</div>`;
 }
 
 // ---- TC 검토 ----

@@ -375,6 +375,9 @@ def run_voice(case, cfg, ctx):
                 print(f"    인식{f' {label}' if label else ''}: {heard}  ({secs:.1f}초)")
     except Exception as e:  # 설치·화자·인터넷 문제는 결함이 아니라 환경 문제로 보이게 사유에 그대로 남긴다
         return [f"음성 처리 실패 ({type(e).__name__}): {e}"], "", None
+    nl = f"{v['noise'][0]} {v['noise'][1]:g}dB" if "noise" in v else "깨끗"
+    case["_stats"] = [{"speaker": who or (cfg.get("voice") or "유진" if is_edge(cfg) else "Windows"), "noise": nl,
+                       "ok": sum(not r[0] for r in runs), "total": len(runs)} for who, runs in groups.items()]  # 리포트 인식률 표용
     if "repeat" not in v and "speakers" not in v:
         errs, heard, secs, wav = groups[None][0]
         return errs, f"말한 문장: {said}\n인식 결과: {heard}\n응답 시간: {secs:.1f}초{noise}", wav

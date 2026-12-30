@@ -4,6 +4,7 @@
 브라우저 인쇄(Ctrl+P → PDF로 저장)에 맞춘 A4 레이아웃.
 """
 import base64
+import re
 from collections import Counter
 from datetime import datetime
 from html import escape
@@ -37,6 +38,32 @@ def _img(run_dir, name):
     if p.suffix.lower() in (".wav", ".mp3"):
         return f'<p class="note">음성 파일: {escape(name)}</p>'
     return f'<img src="data:image/png;base64,{base64.b64encode(p.read_bytes()).decode()}" alt="{escape(name)} 실패 화면">'
+
+
+def _voice_tables(res, e):
+    """음성 TC의 회차 결과를 소음 조건별 · 화자별로 합쳐 인식률 표를 만든다."""
+    by = {"소음 조건": {}, "화자": {}}
+    for r in res:
+        for st in r.get("voice_stats") or []:
+            for title, key in (("소음 조건", st["noise"]), ("화자", st["speaker"])):
+                ok, tot = by[title].get(key, (0, 0))
+                by[title][key] = (ok + st["ok"], tot + st["total"])
+    if not by["화자"]:
+        return ""
+    def order(k):  # 깨끗 → 소음 종류별, 시끄러워지는 순(dB 큰 것부터)
+        m = re.match(r"(.+) (-?[\d.]+)dB$", k)
+        return (0, "", 0) if k == "깨끗" else (1, m[1], -float(m[2])) if m else (2, k, 0)
+    out = []
+    for title, d in by.items():
+        if len(d) < 2 and title == "소음 조건" and "깨끗" in d:
+            continue  # 소음 없는 실행이면 소음 표는 생략
+        rows = "".join(
+            f'<tr><td>{e(k)}</td><td>{ok}/{tot}</td><td><div style="background:#e5e7eb;border-radius:4px;width:160px">'
+            f'<div style="background:{"#16a34a" if ok / tot >= .8 else "#d97706" if ok / tot >= .5 else "#dc2626"};'
+            f'width:{ok / tot * 100:.0f}%;height:12px;border-radius:4px"></div></div></td><td><b>{ok / tot * 100:.0f}%</b></td></tr>'
+            for k, (ok, tot) in sorted(d.items(), key=lambda kv: order(kv[0])))
+        out.append(f"<h3>{title}별</h3><table><thead><tr><th>{title}</th><th>통과/인식 횟수</th><th></th><th>인식률</th></tr></thead><tbody>{rows}</tbody></table>")
+    return "<h2>음성 인식률 요약</h2><p class=\"note\">반복·여러 화자 TC는 회차마다 1번으로 셉니다.</p>" + "".join(out)
 
 
 def build(run, run_dir, jira_url=None):
@@ -143,6 +170,7 @@ def build(run, run_dir, jira_url=None):
   <div class="kpi"><p>TC 작성 오류 · 변환 필요</p><b style="color:var(--warn)">{len(invalid)}건</b></div>
 </div>
 
+{_voice_tables(res, e)}
 {f"<h2>실패 상세</h2>{''.join(fail_card(r, 'fail') for r in defects)}{''.join(fail_card(r, 'warn') for r in env_fails)}" if fails else ""}
 {f"<h2>TC 작성 오류 · 변환 필요</h2><ul>{inv_rows}</ul>" if invalid else ""}
 {f"<h2>실행하지 않은 TC</h2><ul>{skip_rows}</ul>" if skipped else ""}

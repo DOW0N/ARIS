@@ -1028,6 +1028,18 @@ try:
     voice.parse([["말하기", "a"]], [["호출", "켜짐"]]); raise AssertionError("호출 값 검사")
 except ValueError:
     pass
+# 결과 요약 표 (v0.8): 회차 결과를 소음 조건별 · 화자별로 합침
+case6 = {"id": "VS-1", "voice": sv, "checks": sc}
+aris.run_voice(case6, c["voice"], {"suite_dir": Path(tempfile.mkdtemp())})
+assert [(x["speaker"], x["noise"], x["ok"], x["total"]) for x in case6["_stats"]] == [("유진", "깨끗", 1, 1), ("진우", "깨끗", 0, 1), ("Windows", "깨끗", 1, 1)], case6["_stats"]
+import report
+fake = {"results": [{"id": "A", "type": "voice", "name": "a", "passed": True, "errors": [], "voice_stats": [
+            {"speaker": "유진", "noise": "깨끗", "ok": 4, "total": 4}, {"speaker": "진우", "noise": "백색 0dB", "ok": 1, "total": 2}]},
+        {"id": "B", "type": "voice", "name": "b", "passed": False, "errors": ["x"], "voice_stats": [
+            {"speaker": "유진", "noise": "백색 -5dB", "ok": 0, "total": 4}, {"speaker": "유진", "noise": "백색 0dB", "ok": 1, "total": 2}]}]}
+html = report.build(fake, Path(tempfile.mkdtemp()))
+assert "음성 인식률 요약" in html and "<td>백색 0dB</td><td>2/4</td>" in html and "<td>유진</td><td>5/10</td>" in html, html[:200]
+assert html.index("<td>깨끗</td>") < html.index("<td>백색 0dB</td>") < html.index("<td>백색 -5dB</td>")  # 시끄러워지는 순
 print("음성 TC 판정 OK")
 
 print("\n모든 셀프 테스트 통과")
