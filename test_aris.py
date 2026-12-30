@@ -1039,7 +1039,7 @@ fake = {"results": [{"id": "A", "type": "voice", "name": "a", "passed": True, "e
         {"id": "B", "type": "voice", "name": "b", "passed": False, "errors": ["x"], "voice_stats": [
             {"speaker": "유진", "noise": "백색 -5dB", "ok": 0, "total": 4}, {"speaker": "유진", "noise": "백색 0dB", "ok": 1, "total": 2}]}]}
 html = report.build(fake, Path(tempfile.mkdtemp()))
-assert "음성 인식률 요약" in html and "<td>백색 0dB</td><td>2/4</td>" in html and "<td>유진</td><td>5/10</td>" in html, html[:200]
+assert "인식 모델: Whisper small" in html and "음성 인식률 요약" in html and "<td>백색 0dB</td><td>2/4</td>" in html and "<td>유진</td><td>5/10</td>" in html, html[:200]
 assert html.index("<td>깨끗</td>") < html.index("<td>백색 0dB</td>") < html.index("<td>백색 -5dB</td>")  # 시끄러워지는 순
 print("음성 TC 판정 OK")
 

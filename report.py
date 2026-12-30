@@ -50,6 +50,7 @@ def _voice_tables(res, e):
                 by[title][key] = (ok + st["ok"], tot + st["total"])
     if not by["화자"]:
         return ""
+    models = sorted({st.get("model", "small") for r in res for st in r.get("voice_stats") or []})
     def order(k):  # 깨끗 → 소음 종류별, 시끄러워지는 순(dB 큰 것부터)
         m = re.match(r"(.+) (-?[\d.]+)dB$", k)
         return (0, "", 0) if k == "깨끗" else (1, m[1], -float(m[2])) if m else (2, k, 0)
@@ -63,7 +64,7 @@ def _voice_tables(res, e):
             f'width:{ok / tot * 100:.0f}%;height:12px;border-radius:4px"></div></div></td><td><b>{ok / tot * 100:.0f}%</b></td></tr>'
             for k, (ok, tot) in sorted(d.items(), key=lambda kv: order(kv[0])))
         out.append(f"<h3>{title}별</h3><table><thead><tr><th>{title}</th><th>통과/인식 횟수</th><th></th><th>인식률</th></tr></thead><tbody>{rows}</tbody></table>")
-    return "<h2>음성 인식률 요약</h2><p class=\"note\">반복·여러 화자 TC는 회차마다 1번으로 셉니다.</p>" + "".join(out)
+    return f"<h2>음성 인식률 요약</h2><p class=\"note\">인식 모델: Whisper {e(", ".join(models))} · 반복·여러 화자 TC는 회차마다 1번으로 셉니다.</p>" + "".join(out)
 
 
 def build(run, run_dir, jira_url=None):
