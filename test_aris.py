@@ -1028,6 +1028,7 @@ try:
     voice.parse([["말하기", "a"]], [["호출", "켜짐"]]); raise AssertionError("호출 값 검사")
 except ValueError:
     pass
+assert [voice._name(x) for x in ("선희", "ko-KR-InJoonNeural", None)] == ["유진", "진우", "유진"]
 # 결과 요약 표 (v0.8): 회차 결과를 소음 조건별 · 화자별로 합침
 case6 = {"id": "VS-1", "voice": sv, "checks": sc}
 aris.run_voice(case6, c["voice"], {"suite_dir": Path(tempfile.mkdtemp())})
