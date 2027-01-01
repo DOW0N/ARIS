@@ -480,6 +480,8 @@ function detailOf(run) {
             ${r.issue_error ? `<ul class="reason w"><li>${esc(r.issue_error)}</li></ul>` : ""}
             ${r.state === "pass" && r.step_count ? `<div class="meta">${r.step_count}단계 모두 통과</div>` : ""}
             ${r.evidence ? `<div class="meta" style="white-space:pre-line">${esc(r.evidence)}</div>` : ""}
+            ${(r.hints || []).length ? `<div class="meta"><b>원인 후보 (로그)</b><ul style="margin:2px 0 0 16px;padding:0">${r.hints.map(h => `<li style="word-break:break-all">${esc(h)}</li>`).join("")}</ul></div>` : ""}
+            ${r.log ? `<div class="meta"><a href="/runs/${esc(run.id)}/shot/${esc(r.log)}" target="_blank">실패 로그 보기</a></div>` : ""}
             ${r.screenshot && /\.(wav|mp3)$/i.test(r.screenshot) ? `<audio controls preload="none" src="/runs/${esc(run.id)}/shot/${esc(r.screenshot)}" aria-label="${esc(r.id)} 음성 듣기"></audio>` : ""}
             ${r.screenshot && r.state === "pass" && !/\.(wav|mp3)$/i.test(r.screenshot) ? `<div class="meta"><a href="/runs/${esc(run.id)}/shot/${esc(r.screenshot)}" target="_blank">통과 화면 보기</a></div>` : ""}
             ${r.screenshot && r.state !== "pass" && !/\.(wav|mp3)$/i.test(r.screenshot) ? `<div class="shot"><a href="/runs/${esc(run.id)}/shot/${esc(r.screenshot)}" target="_blank">

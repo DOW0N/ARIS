@@ -5,6 +5,7 @@ Jira 정보(JIRA_URL, JIRA_EMAIL, JIRA_TOKEN, JIRA_PROJECT)는 jira.env 파일 �
 없으면 dry-run(등록 내용만 출력).
 """
 import getpass
+import collections
 import importlib.util
 import json
 import os
@@ -13,13 +14,16 @@ import shutil
 import subprocess
 import sys
 import time
+import traceback
 from datetime import datetime
 from pathlib import Path
 
 import requests
 import yaml
 
-ARTIFACTS = Path("artifacts")  # 실패 스크린샷 저장 위치
+import logs
+
+ARTIFACTS = Path("artifacts")  # 실패 스크린샷 · 로그 저장 위치
 KIND_KO = {"web": "웹", "app": "앱", "api": "API", "script": "스크립트", "voice": "음성"}
 
 
@@ -108,8 +112,17 @@ def run_api(case, cfg, ctx):
             json=case.get("body"), headers=case.get("headers"), timeout=10,
         )
     except requests.RequestException as e:
+        case["_log"] = f"요청: {case.get('method', 'GET')} {cfg.get('base_url', '')}{case['path']}\n[요청 실패] {type(e).__name__}: {e}"
         return [f"요청 실패: {e}"], "응답 없음", None
-    return check_api(case, resp), f"HTTP {resp.status_code}\n{resp.text[:1000]}", None
+    errors = check_api(case, resp)
+    if errors:  # 재현에 필요한 요청 · 응답 전체 (헤더의 토큰 · 쿠키는 logs.clean이 가림)
+        req = resp.request
+        case["_log"] = "\n".join([
+            f"요청: {req.method} {req.url}", *[f"  {k}: {v}" for k, v in req.headers.items()],
+            f"요청 본문: {(req.body or b'')[:2000] if isinstance(req.body, bytes) else (req.body or '')[:2000]}", "",
+            f"응답 {resp.status_code} ({resp.elapsed.total_seconds() * 1000:.0f}ms)",
+            *[f"  {k}: {v}" for k, v in resp.headers.items()], f"응답 본문 (앞 3000자):", resp.text[:3000]])
+    return errors, f"HTTP {resp.status_code}\n{resp.text[:1000]}", None
 
 
 # ---------------- 웹 (Playwright) ----------------
@@ -261,7 +274,8 @@ def run_web_ios(case, cfg, ctx):
     dev = ios.get("capabilities", {})
     caps = {"platformName": "iOS", "appium:automationName": "XCUITest", "browserName": "Safari",
             "appium:newCommandTimeout": 300,
-            "appium:webviewConnectTimeout": 20000,  # 시뮬레이터 Safari가 늦게 잡히는 경우가 있어 기본 5초보다 넉넉히
+            "appium:webviewConnectTimeout": 20000,
+            "appium:showSafariConsoleLog": True,  # 실패 시 Safari 콘솔 로그를 받으려고  # 시뮬레이터 Safari가 늦게 잡히는 경우가 있어 기본 5초보다 넉넉히
             **{k: dev[k] for k in ("appium:udid", "appium:deviceName", "appium:platformVersion") if dev.get(k)}}
     opts = AppiumOptions()
     opts.load_capabilities(caps)
@@ -275,7 +289,11 @@ def run_web_ios(case, cfg, ctx):
             time.sleep(3)
     try:
         driver.delete_all_cookies()  # 이전 TC의 로그인 쿠키가 남지 않게
-        return web_ios_steps(case, cfg, driver)
+        device_log(driver, "safariConsole")  # 이전 로그 비우기: 이 TC에서 생긴 줄만 남게
+        result = web_ios_steps(case, cfg, driver)
+        if result[0]:
+            case["_log"] = device_log(driver, "safariConsole")
+        return result
     finally:
         driver.quit()
 
@@ -302,12 +320,21 @@ def run_web(case, cfg, ctx):
     base = cfg.get("base_url", "").rstrip("/")
     timeout_ms = cfg.get("timeout_ms", 5000)
     dialogs = []  # 알림창(alert/confirm) 내용. 확인을 눌러 닫고 기록만 남긴다
+    trace = collections.deque(maxlen=logs.MAX_LINES)  # 실패 시 첨부할 브라우저 로그: 이동 · 콘솔 오류 · 실패한 요청
+
+    def note(text):
+        trace.append(f"{datetime.now():%H:%M:%S} {text}")
 
     ready = set()  # 문서가 열린(commit된) iframe만 자동 탐색: 로딩이 안 끝나는 광고·추적 iframe에서 무한 대기 방지
 
     def watch(pg):
-        pg.on("dialog", lambda d: (dialogs.append(d.message), d.accept()))
-        pg.on("framenavigated", lambda f: ready.add(f))
+        pg.on("dialog", lambda d: (dialogs.append(d.message), note(f"[알림창] {d.message}"), d.accept()))
+        pg.on("framenavigated", lambda f: (ready.add(f), f == pg.main_frame and note(f"[이동] {f.url}")))
+        pg.on("console", lambda m: m.type in ("error", "warning") and note(f"[콘솔 {m.type}] {m.text}"))
+        pg.on("pageerror", lambda err: note(f"[페이지 오류] {err}"))
+        pg.on("requestfailed", lambda r: note(f"[요청 실패] {r.method} {r.url} ({r.failure})"))
+        pg.on("response", lambda r: r.status >= 400 and not r.url.endswith("/favicon.ico")  # 파비콘 없음은 잡음
+              and note(f"[응답 {r.status}] {r.request.method} {r.url}"))
         return pg
 
     pages = [watch(session.new_page())]  # 새창을 열면 뒤에 쌓이고, 창닫기 하면 이전 창으로
@@ -579,7 +606,10 @@ def run_web(case, cfg, ctx):
             raise ValueError(f"알 수 없는 웹 동작: {action}")
 
     try:
-        return run_steps(case, do, lambda p: page().screenshot(path=p), cfg.get("pass_shot"))
+        result = run_steps(case, do, lambda p: page().screenshot(path=p), cfg.get("pass_shot"))
+        if result[0] and any("[이동]" not in x for x in trace):  # 이동 기록뿐이면 볼 게 없으니 첨부하지 않음
+            case["_log"] = "\n".join(trace)
+        return result
     finally:
         session.close()
 
@@ -743,6 +773,16 @@ def reset_ios(driver, cfg):
     driver.activate_app(bundle)
 
 
+def device_log(driver, kind):
+    """Appium이 모아 둔 기기 로그(Android logcat · iOS syslog · Safari 콘솔). 읽으면 비워지므로 TC 시작 때 한 번 읽어 버린다."""
+    try:
+        entries = driver.get_log(kind)
+    except Exception:
+        return ""  # 실기기 · 드라이버에 따라 지원하지 않음: 로그 없이 진행
+    return "\n".join(f"{datetime.fromtimestamp(x.get('timestamp', 0) / 1000):%H:%M:%S} [{x.get('level', '')}] {x.get('message', '')}"
+                     for x in entries)
+
+
 def run_app(case, cfg, ctx):
     from appium import webdriver
     from appium.options.common import AppiumOptions
@@ -756,7 +796,12 @@ def run_app(case, cfg, ctx):
     driver.implicitly_wait(cfg.get("timeout_ms", 5000) / 1000)
     try:
         reset_ios(driver, cfg)
-        return app_steps(case, cfg, driver)
+        kind = "syslog" if is_ios(cfg) else "logcat"
+        device_log(driver, kind)  # 이전 로그 비우기
+        result = app_steps(case, cfg, driver)
+        if result[0]:
+            case["_log"] = device_log(driver, kind)
+        return result
     finally:
         driver.quit()
 
@@ -774,6 +819,7 @@ def run_script(case, cfg, ctx):
         spec.loader.exec_module(mod)
         mod.run(case)
     except Exception as e:
+        case["_log"] = traceback.format_exc()
         return [f"{type(e).__name__}: {e}"], "", None
     return [], "", None
 
@@ -836,6 +882,8 @@ def issue_fields(case, cfg, errors, evidence, project):
         "h3. 기대 결과", expected,
         "h3. 실제 결과", *[f"* {e}" for e in errors],
         *([f"{{code}}{evidence}{{code}}"] if evidence else []),
+        *(["h3. 원인 후보 (실패 로그에서 찾은 오류 줄, 전체 로그는 첨부 파일)", "{noformat}", *case["_hints"], "{noformat}"]
+          if case.get("_hints") else []),
         *(["h3. 참고: ARIS 실행 단계 (실패 사유의 'n단계' 번호)", "{noformat}",
            *[f"{i}. {x}" for i, x in enumerate(auto_steps, 1)], "{noformat}"] if auto_steps and auto_steps != steps else []),
     ])
@@ -864,11 +912,12 @@ def check(r):
 JIRA = requests.Session()
 
 
-def report_to_jira(fields, case_id, screenshot):
-    """이슈 키를 돌려준다(이미 열린 이슈면 그 키, dry-run이면 None)."""
+def report_to_jira(fields, case_id, screenshot, log=None):
+    """이슈 키를 돌려준다(이미 열린 이슈면 그 키, dry-run이면 None). 실패 화면 · 음성과 로그 파일을 첨부한다."""
+    files = [f for f in (screenshot, log) if f]
     env = {k: os.environ.get(k) for k in ("JIRA_URL", "JIRA_EMAIL", "JIRA_TOKEN", "JIRA_PROJECT")}
     if not all(env.values()):
-        print(f"    [dry-run] 등록될 이슈: {fields['summary']}" + (f" (첨부: {screenshot})" if screenshot else ""))
+        print(f"    [dry-run] 등록될 이슈: {fields['summary']}" + (f" (첨부: {', '.join(files)})" if files else ""))
         return None
     url, auth = env["JIRA_URL"].rstrip("/"), (env["JIRA_EMAIL"], env["JIRA_TOKEN"])
 
@@ -890,13 +939,13 @@ def report_to_jira(fields, case_id, screenshot):
                       json={"fields": {k: v for k, v in fields.items() if k != "priority"}})
     check(r)
     key = r.json()["key"]
-    if screenshot:
+    for path in files:
         try:  # 이슈는 이미 만들어졌으므로 첨부 실패가 등록 실패로 보이지 않게 따로 처리
-            with open(screenshot, "rb") as f:
+            with open(path, "rb") as f:
                 check(JIRA.post(f"{url}/rest/api/2/issue/{key}/attachments", auth=auth, timeout=30,
                                     headers={"X-Atlassian-Token": "no-check"}, files={"file": f}))
         except (OSError, requests.RequestException) as e:
-            print(f"    첨부 실패: {e}")
+            print(f"    첨부 실패 ({Path(path).name}): {e}")
     print(f"    Jira 이슈 등록: {url}/browse/{key}")
     return key
 
@@ -1054,14 +1103,18 @@ def run_suite(suite, suite_dir, on_result=None):
     try:
         for case in suite["cases"]:
             kind = case.get("type", "api")
+            case.pop("_log", None)
             if kind not in RUNNERS:  # 케이스 작성 오류는 제품 버그가 아니므로 Jira에 올리지 않음
                 errors, evidence, shot = [f"알 수 없는 type: {kind} (api/web/app/script/voice)"], "", None
             else:
                 errors, evidence, shot = RUNNERS[kind](case, suite.get(kind, {}), ctx)
                 errors = [mask(e, case.get("secrets", [])) for e in errors]
+            log, case["_hints"] = logs.save(case["id"], case.pop("_log", ""), ARTIFACTS, case.get("secrets", [])) if errors else (None, [])
             print(f"{'PASS' if not errors else 'FAIL'}  [{kind}] {case['id']}  {case['name']}")
             for e in errors:
                 print(f"    - {e}")
+            for h in case["_hints"]:
+                print(f"    원인 후보: {h}")
             issue = issue_error = None
             streak = streak + 1 if errors and kind in RUNNERS else 0
             if errors and "사이트가 응답을 거부함" in errors[0]:  # 차단·서버 오류는 제품 결함이 아니라 환경 문제
@@ -1080,13 +1133,14 @@ def run_suite(suite, suite_dir, on_result=None):
             elif errors and kind in RUNNERS:
                 try:
                     issue = report_to_jira(issue_fields(case, suite.get(kind, {}), errors, evidence, project),
-                                   case["id"], shot)
+                                   case["id"], shot, log)
                 except requests.RequestException as e:
                     issue_error = f"Jira 등록 실패: {e}"
                     print(f"    {issue_error}")
             results.append({"id": case["id"], "type": kind, "name": case["name"],
                             "passed": not errors, "errors": errors, "screenshot": shot, "issue": issue,
                             "issue_error": issue_error, "step_count": len(case.get("steps", [])),
+                            "log": log, "hints": case["_hints"],
                             **({"evidence": evidence, "voice_stats": case.get("_stats")} if kind == "voice" else {})})
             if on_result:
                 on_result(results[-1])

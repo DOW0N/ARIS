@@ -78,6 +78,10 @@ class Fake(BaseHTTPRequestHandler):
             code, ctype, body = 200, "text/html; charset=utf-8", LONG
         elif self.path == "/blocked":  # CloudFront 차단 화면 흉내
             code, ctype, body = 403, "text/html", b"<html><head><title>ERROR: The request could not be satisfied</title></head><body>403</body></html>"
+        elif self.path == "/buggy":  # 실패 로그 수집용: 콘솔 오류 · 없는 API 호출 · 잡히지 않은 예외
+            code, ctype, body = 200, "text/html; charset=utf-8", ("""<html><body><h1>주문</h1><script>
+console.error('결제 모듈 초기화 실패'); fetch('/api/missing'); setTimeout(() => { throw new Error('boom') }, 0)
+</script></body></html>""").encode()
         elif self.path == "/item":
             code, ctype, body = 200, "application/json", json.dumps({"id": 1, "name": "ok"}).encode()
         else:
@@ -544,6 +548,30 @@ os.environ["ARIS_T3"] = "기존값"
 aris.load_env("t.env")
 assert os.environ["ARIS_T1"] == "값1" and "ARIS_T2" not in os.environ and os.environ["ARIS_T3"] == "기존값"
 
+# 실패 시 로그 자동 수집 (v0.9): 가리기 · 원인 후보 · 길이 제한 · 실행기별 로그
+import logs
+m = logs.clean('Authorization: Bearer abc.def\n{"password": "p@ss"}\ncookie=sess123; x\n비번 hunter2', ["hunter2"])
+assert not any(s in m for s in ("abc.def", "p@ss", "sess123", "hunter2")) and m.count("****") == 4, m
+h = logs.hints("10:00:01 [이동] http://a\n10:00:02 [콘솔 error] TypeError: x is undefined\n10:00:03 [응답 500] GET http://a/api\n"
+               "10:00:04 [콘솔 error] TypeError: x is undefined\n01-01 D AndroidRuntime: ok\n01-01 E AndroidRuntime: FATAL EXCEPTION: main")
+assert h == ["10:00:03 [응답 500] GET http://a/api", "10:00:04 [콘솔 error] TypeError: x is undefined",
+             "01-01 E AndroidRuntime: FATAL EXCEPTION: main"], h  # 시각만 다른 같은 줄은 한 번, 정보(D) 줄은 제외
+p, _ = logs.save("L0", "\n".join(f"line {i}" for i in range(1000)), "artifacts")
+txt = open(p, encoding="utf-8").read()
+assert "line 999" in txt and "line 0\n" not in txt and "600줄 생략" in txt and logs.save("L1", "  ", "artifacts") == (None, [])
+lg = {r["id"]: r for r in aris.run_suite({"api": api, "web": {"base_url": base, "timeout_ms": 800}, "cases": [
+    {"id": "LG1", "type": "web", "name": "주문 완료", "steps": [{"goto": "/buggy"}, {"wait": "0.3"}, {"expect_text": "주문 완료"}]},
+    {**bad, "id": "LG2", "headers": {"Authorization": "Bearer SECRET123"}},
+    {"id": "LG3", "type": "script", "name": "스크립트", "script": "s_bad.py"}, {**ok, "id": "LG4"}]}, ".")}
+w = open(lg["LG1"]["log"], encoding="utf-8").read()
+assert "[콘솔 error] 결제 모듈 초기화 실패" in w and "[응답 404] GET " in w and "[페이지 오류] " in w and "boom" in w and "[이동] " in w, w
+assert any("결제 모듈 초기화 실패" in x for x in lg["LG1"]["hints"]) and any("응답 404" in x for x in lg["LG1"]["hints"]), lg["LG1"]["hints"]
+a = open(lg["LG2"]["log"], encoding="utf-8").read()
+assert "요청: GET " in a and "응답 200" in a and '"name": "ok"' in a and "SECRET123" not in a and "Bearer ****" in a, a
+assert "Traceback" in open(lg["LG3"]["log"], encoding="utf-8").read() and lg["LG3"]["hints"][-1] == "AssertionError: 값 불일치", lg["LG3"]["hints"]
+assert lg["LG4"]["log"] is None and lg["LG4"]["hints"] == []
+print("실패 로그 수집 OK")
+
 # 가짜 Jira 서버로 등록 흐름 검증: 생성 → 첨부 → 중복 생략 → 에러 본문 전달
 jira = {"issues": {}, "attachments": [], "fail": False}
 
@@ -602,6 +630,12 @@ r3 = aris.run_suite({"api": api, "cases": [bad]}, ".")[0]
 assert r3["issue"] is None and "HTTP 400" in r3["issue_error"] and "이슈 유형을 찾을 수 없음" in r3["issue_error"]
 # 중요도 → 우선순위: 아는 값만 넣고, 우선순위 칸이 없는 프로젝트면 빼고 다시 등록
 jira["fail"] = False
+# 실패 로그도 첨부하고, 본문에 원인 후보를 넣음
+before = len(jira["attachments"])
+r5 = aris.run_suite({"web": {"base_url": base, "timeout_ms": 800}, "cases": [
+    {"id": "LG9", "type": "web", "name": "주문 완료", "steps": [{"goto": "/buggy"}, {"wait": "0.3"}, {"expect_text": "주문 완료"}]}]}, ".")[0]
+assert len(jira["attachments"]) == before + 2 and "h3. 원인 후보" in jira["issues"][r5["issue"]]["description"], r5
+assert "결제 모듈 초기화 실패" in jira["issues"][r5["issue"]]["description"]
 assert aris.issue_fields({**web_bad, "severity": "상"}, {}, ["x"], "", "QA")["priority"] == {"name": "High"}
 assert aris.issue_fields({**web_bad, "severity": " Minor "}, {}, ["x"], "", "QA")["priority"] == {"name": "Low"}
 assert "priority" not in aris.issue_fields({**web_bad, "severity": "애매"}, {}, ["x"], "", "QA")
@@ -911,6 +945,7 @@ assert any("'켜'가 인식 결과에 있으면 안 됨" in x for x in e18) and 
 heard["VC-018"] = ("히터 꺼져", 1.0)  # 12/27 실제 인식: 뜻(끄기)은 맞음 → 의도 기준 TC는 통과
 assert aris.run_voice(vc["VC-018"], c["voice"], {"suite_dir": vdir})[0] == []
 e20 = aris.run_voice(vc["VC-020"], c["voice"], {"suite_dir": vdir})[0]
+assert "인식: Whisper small" in vc["VC-020"]["_log"] and "NG · 인식 '이번 주말에" in vc["VC-020"]["_log"], vc["VC-020"]["_log"]
 assert any("응답 시간 6.0초 (기준 5초 이하)" in x for x in e20) and any("인식 오류율" in x for x in e20), e20
 try:
     voice.parse([["말하기", "안녕"]], [["확인", "안녕"]]); raise AssertionError("음성에 웹 키워드는 막아야 함")

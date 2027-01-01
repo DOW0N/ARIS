@@ -92,6 +92,10 @@ def build(run, run_dir, jira_url=None):
     def fail_card(r, tag):
         errs = "".join(f"<li>{e(x)}</li>" for x in r["errors"])
         note = f'<p class="note">{e(r["issue_error"])}</p>' if r.get("issue_error") else ""
+        if r.get("hints"):
+            note += '<p class="note"><b>원인 후보 (로그)</b></p><ul class="hints">' + "".join(f"<li>{e(h)}</li>" for h in r["hints"]) + "</ul>"
+        if r.get("log"):
+            note += f'<p class="note">로그 파일: {e(Path(r["log"]).name)} (실행 기록 폴더 · Jira 첨부)</p>'
         return f'''<article class="card">
   <header><b>{e(r["id"])}</b><span>{e(r["name"])}</span><em class="tag {tag}">{"환경 문제" if tag == "warn" else "결함 의심"}</em>
   <span class="iss">{issue(r.get("issue")) or ("dry-run" if tag == "fail" and not jira_url else "")}</span></header>
@@ -133,6 +137,7 @@ def build(run, run_dir, jira_url=None):
   .card ul {{ margin: 8px 0 0; padding-left: 18px; color: var(--fail); font-family: Consolas, monospace; font-size: 12.5px; }}
   .card img {{ display: block; max-width: 100%; max-height: 260px; margin-top: 10px; border: 1px solid var(--line); border-radius: 8px; }}
   .note {{ margin: 6px 0 0; color: var(--warn); font-size: 12.5px; }} .iss {{ font-weight: 700; }}
+  .hints {{ margin: 2px 0 0 18px; font: 12px/1.5 ui-monospace, Consolas, monospace; word-break: break-all; }}
   .split {{ display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }} .split .kpi b {{ font-size: 18px; }}
   .msg {{ padding: 12px 16px; border-radius: 12px; background: var(--warn-bg); color: var(--warn); }}
   footer {{ margin-top: 36px; color: var(--muted); font-size: 12px; border-top: 1px solid var(--line); padding-top: 12px; }}

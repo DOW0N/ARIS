@@ -87,8 +87,7 @@ def worker():
                        cases=[{"id": c["id"], "type": c["type"], "name": c["name"]} for c in cases])
 
             def on_result(res):
-                if res["screenshot"]:
-                    res = {**res, "screenshot": Path(res["screenshot"]).name}
+                res = {**res, **{k: Path(res[k]).name for k in ("screenshot", "log") if res.get(k)}}
                 with state_lock:
                     data = load(d)
                     data["results"].append(res)

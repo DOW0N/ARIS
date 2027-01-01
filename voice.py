@@ -370,6 +370,8 @@ def run_voice(case, cfg, ctx):
     said = (f"{wake_words(cfg)[0]}, " if v.get("wake") else "") + (v.get("say") or v.get("file"))
     noise = f"\n소음: {v['noise'][0]} {v['noise'][1]:g}dB" if "noise" in v else ""
     groups = {}
+    setup = (f"음성 합성: {cfg.get('tts', 'windows')} · 화자: {cfg.get('voice') or '기본'} · 인식: Whisper {cfg.get('model', 'small')}"
+             f" · 언어: {cfg.get('lang', 'ko')} · 속도: {cfg.get('speed', 1)}" + noise.replace("\n", " · "))
     try:
         for who in v.get("speakers") or [None]:
             for n in range(v.get("repeat", 1)):
@@ -380,7 +382,12 @@ def run_voice(case, cfg, ctx):
                 label = " ".join(x for x in (who, f"{n + 1}회" if "repeat" in v else "") if x)
                 print(f"    인식{f' {label}' if label else ''}: {heard}  ({secs:.1f}초)")
     except Exception as e:  # 설치·화자·인터넷 문제는 결함이 아니라 환경 문제로 보이게 사유에 그대로 남긴다
+        import traceback
+        case["_log"] = f"{setup}\n말한 문장: {said}\n\n{traceback.format_exc()}"
         return [f"음성 처리 실패 ({type(e).__name__}): {e}"], "", None
+    case["_log"] = "\n".join([setup, f"말한 문장: {said}", ""] + [  # 실패했을 때만 파일로 저장된다
+        f"{who or '기본'} {i + 1}회: {'OK' if not errs else 'NG'} · 인식 '{heard}' · {secs:.1f}초 · {Path(wav).name}"
+        + "".join(f"\n    - {x}" for x in errs) for who, runs in groups.items() for i, (errs, heard, secs, wav) in enumerate(runs)])
     nl = f"{v['noise'][0]} {v['noise'][1]:g}dB" if "noise" in v else "깨끗"
     case["_stats"] = [{"speaker": who or (_name(cfg.get("voice")) if is_edge(cfg) else "Windows"), "noise": nl,
                        "ok": sum(not r[0] for r in runs), "total": len(runs),
