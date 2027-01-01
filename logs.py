@@ -16,7 +16,7 @@ _SECRET = re.compile(
 # 로그 수준이 오류인 줄, 흔한 오류 단어, 4xx·5xx 응답
 _HINT = re.compile(
     r"(?i)\[(?:error|fatal|severe)\]|\s[EF]\s+[\w.$-]+\s*:|\b[EF]/[\w.$-]+|\w*(?:error|exception)\b|\b(?:fatal|crash(?:ed)?|anr|failed|failure"
-    r"|denied|refused|timed? ?out|unreachable|not found)\b|응답 [45]\d\d|요청 실패|페이지 오류")
+    r"|denied|refused|timed out|timeout(?!\s*/)|unreachable|not found)\b|응답 [45]\d\d|요청 실패|페이지 오류")
 
 
 def clean(text, secrets=()):
@@ -42,15 +42,19 @@ def hints(text, n=5):
     return [x for _, x in sorted(picked, reverse=True)]
 
 
-def save(case_id, text, folder, secrets=()):
-    """로그를 가리고 잘라서 저장한다. (파일 경로, 원인 후보 목록)을 돌려준다. 로그가 없으면 (None, [])."""
+NO_APP_ERROR = "(앱 로그에는 오류 줄이 없음 → 앱이 오류 없이 잘못 동작한 화면·동작 결함일 가능성. 기기 전체 로그는 첨부 파일)"
+
+
+def save(case_id, text, folder, secrets=(), hint_text=None):
+    """로그를 가리고 잘라서 저장한다. (파일 경로, 원인 후보 목록)을 돌려준다. 로그가 없으면 (None, []).
+    hint_text를 주면 원인 후보는 그 안에서만 찾는다 (예: 기기 전체 로그 중 테스트 앱이 남긴 줄)."""
     if not text or not text.strip():
         return None, []
     lines = clean(text, secrets).splitlines()
     if len(lines) > MAX_LINES:
         lines = [f"... (앞부분 {len(lines) - MAX_LINES}줄 생략: 실패 직전 {MAX_LINES}줄만 남김)"] + lines[-MAX_LINES:]
     body = "\n".join(lines)
-    found = hints(body)
+    found = hints(body) if hint_text is None else (hints(clean(hint_text, secrets)) or [NO_APP_ERROR])
     Path(folder).mkdir(parents=True, exist_ok=True)
     path = Path(folder) / f"{case_id}_log.txt"
     head = ["ARIS 실패 로그", f"TC: {case_id}", ""]

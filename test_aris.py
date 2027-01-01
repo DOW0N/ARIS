@@ -563,6 +563,21 @@ h2 = logs.hints("22:55:07 [이동] https://x.com/javascript_error\n22:55:16 [응
 assert h2 == ["22:55:16 [응답 404] GET https://x.com/asdf.jpg", "22:55:17 [응답 404] GET https://x.com/hjkl.jpg"], h2
 h3 = logs.hints("10:00:01 [요청 실패] GET https://ad.net/e?a=1111111111&b=2222222222&c=333333 (failed) (외부)\n10:00:02 [응답 500] GET https://x.com/api")
 assert h3 == ["10:00:01 [요청 실패] GET https://ad.net/e?… (failed) (외부)", "10:00:02 [응답 500] GET https://x.com/api"], h3  # 자리 남으면 외부도, 시간순
+# 1/1 휴대폰 실행: 기기 전체 logcat의 시스템 잡음이 원인 후보를 채움 → 테스트 앱 줄에서만 찾기
+PKG = "com.saucelabs.mydemoapp.android"
+noise = ["23:25:27 01-01 23:25:28.607  1161  1206 E surfaceflinger: [getStandardMetadata] Not supported MetadataType",
+         "23:25:28 01-01 23:25:28.966  1098  1126 I HYPER-HAL: acquire(): HINT : list : [UCLAMP_MIN_BOOST / 0] [TIMEOUT / 0] [TID / 4366]",
+         "23:25:28 01-01 23:25:29.098  1108  1139 E BatteryDump: !@new_battery_dump : 3972,-153,Charging",
+         f"23:25:20 01-01 23:25:20.001  1500  1600 I ActivityManager: Start proc 5000:{PKG}/u0a123 for top-activity"]
+app_ok = ["23:25:30 01-01 23:25:30.100  5000  5000 I MyDemoApp: login button clicked"]
+full = "\n".join(noise + app_ok)
+mine, pids = aris.app_log(full, PKG, {""})
+assert pids == {"5000"} and len(mine) == 2 and not any("surfaceflinger" in x for x in mine), (pids, mine)  # 앱 시작 기록 + 앱 줄
+assert logs.save("LA1", full, "artifacts", (), "\n".join(mine))[1] == [logs.NO_APP_ERROR]  # 오류 없이 잘못 동작한 결함
+crash = "23:25:31 01-01 23:25:31.200  5000  5010 E AndroidRuntime: FATAL EXCEPTION: main"
+mine, _ = aris.app_log(full + "\n" + crash, PKG, {"5000"})
+assert logs.save("LA2", full, "artifacts", (), "\n".join(mine))[1] == [crash], mine  # 앱 오류만 원인 후보로
+assert logs.hints("\n".join(noise[1:2])) == [] and logs.hints("x: connect timed out")  # 설정 값 TIMEOUT은 오류 아님
 p, _ = logs.save("L0", "\n".join(f"line {i}" for i in range(1000)), "artifacts")
 txt = open(p, encoding="utf-8").read()
 assert "line 999" in txt and "line 0\n" not in txt and "600줄 생략" in txt and logs.save("L1", "  ", "artifacts") == (None, [])

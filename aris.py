@@ -785,8 +785,33 @@ def device_log(driver, kind):
         entries = driver.get_log(kind)
     except Exception:
         return ""  # 실기기 · 드라이버에 따라 지원하지 않음: 로그 없이 진행
-    return "\n".join(f"{datetime.fromtimestamp(x.get('timestamp', 0) / 1000):%H:%M:%S} [{x.get('level', '')}] {x.get('message', '')}"
-                     for x in entries)
+    return "\n".join(f"{datetime.fromtimestamp(x.get('timestamp', 0) / 1000):%H:%M:%S} "
+                     f"{'' if x.get('level') in (None, '', 'ALL') else '[' + x['level'] + '] '}{x.get('message', '')}" for x in entries)
+
+
+LOGCAT_PID = re.compile(r"\d\d-\d\d\s+[\d:.]+\s+(\d+)\s+\d+\s+[VDIWEF]\s")  # logcat 한 줄: 날짜 시각 PID TID 수준 태그
+
+
+def app_pid(driver, pkg):
+    """실패 순간 테스트 앱의 프로세스 번호. 앱이 죽었거나 adb가 없으면 빈 문자열."""
+    adb, udid = find_adb(), driver.capabilities.get("deviceUDID") or driver.capabilities.get("udid")
+    if not adb:
+        return ""
+    try:
+        out = subprocess.run([adb, *(["-s", udid] if udid else []), "shell", "pidof", pkg],
+                             capture_output=True, text=True, timeout=5).stdout.split()
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return out[0] if out else ""
+
+
+def app_log(full, pkg, pids):
+    """기기 전체 logcat에서 테스트 앱이 남긴 줄(그 프로세스 번호 · 패키지 이름이 나오는 줄)만 고른다.
+    휴대폰은 화면 · 배터리 같은 시스템 오류 줄이 계속 찍혀서, 그대로 두면 원인 후보가 잡음으로 채워진다."""
+    pids = pids | set(re.findall(rf"(\d+):{re.escape(pkg)}", full)) | set(re.findall(rf"Process: {re.escape(pkg)}, PID: (\d+)", full))
+    pids.discard("")
+    mine = [x for x in full.splitlines() if pkg in x or ((m := LOGCAT_PID.search(x)) and m[1] in pids)]
+    return mine, pids
 
 
 def run_app(case, cfg, ctx):
@@ -807,10 +832,18 @@ def run_app(case, cfg, ctx):
     try:
         reset_ios(driver, cfg)
         kind = "syslog" if is_ios(cfg) else "logcat"
+        pkg = app_caps(cfg).get("appium:appPackage", "")
         device_log(driver, kind)  # 이전 로그 비우기
         result = app_steps(case, cfg, driver)
         if result[0]:
-            case["_log"] = device_log(driver, kind)
+            full = device_log(driver, kind)
+            if kind == "logcat" and pkg:  # shortcut: iOS syslog는 앱 줄을 따로 고르지 않음, iOS 실기기 검증 때 보강
+                mine, pids = app_log(full, pkg, {app_pid(driver, pkg)})
+                case["_hint_src"] = "\n".join(mine)
+                case["_log"] = "\n".join([f"[앱 로그] {pkg} (프로세스 {', '.join(sorted(pids)) or '확인 못 함'}) {len(mine)}줄",
+                                          *(mine[-80:] or ["(없음)"]), "", "[기기 전체 로그 (참고, 마지막 300줄)]", *full.splitlines()[-300:]])
+            else:
+                case["_log"] = full
         return result
     finally:
         driver.quit()
@@ -1113,13 +1146,14 @@ def run_suite(suite, suite_dir, on_result=None):
     try:
         for case in suite["cases"]:
             kind = case.get("type", "api")
-            case.pop("_log", None)
+            case.pop("_log", None), case.pop("_hint_src", None)
             if kind not in RUNNERS:  # 케이스 작성 오류는 제품 버그가 아니므로 Jira에 올리지 않음
                 errors, evidence, shot = [f"알 수 없는 type: {kind} (api/web/app/script/voice)"], "", None
             else:
                 errors, evidence, shot = RUNNERS[kind](case, suite.get(kind, {}), ctx)
                 errors = [mask(e, case.get("secrets", [])) for e in errors]
-            log, case["_hints"] = logs.save(case["id"], case.pop("_log", ""), ARTIFACTS, case.get("secrets", [])) if errors else (None, [])
+            log, case["_hints"] = (logs.save(case["id"], case.pop("_log", ""), ARTIFACTS, case.get("secrets", []), case.pop("_hint_src", None))
+                                   if errors else (None, []))
             print(f"{'PASS' if not errors else 'FAIL'}  [{kind}] {case['id']}  {case['name']}")
             for e in errors:
                 print(f"    - {e}")
