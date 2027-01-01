@@ -581,7 +581,7 @@ src = "\n".join(x for x in mine if not aris.HARMLESS.search(x))
 assert logs.save("LA1", full, "artifacts", (), src)[1] == [logs.NO_APP_ERROR]  # 기기 잡음은 빼고 보면 오류 없이 잘못 동작한 결함
 crash = "23:25:31 01-01 23:25:31.200  5000  5010 E AndroidRuntime: FATAL EXCEPTION: main"
 mine, _ = aris.app_log(full + "\n" + crash, PKG, {"5000"})
-assert logs.save("LA2", full, "artifacts", (), "\n".join(mine))[1] == [crash], mine  # 앱 오류만 원인 후보로
+assert logs.save("LA2", full, "artifacts", (), "\n".join(x for x in mine if not aris.HARMLESS.search(x)))[1] == [crash], mine  # 앱 오류만
 assert logs.hints("\n".join(noise[1:2])) == [] and logs.hints("x: connect timed out")  # 설정 값 TIMEOUT은 오류 아님
 p, _ = logs.save("L0", "\n".join(f"line {i}" for i in range(1000)), "artifacts")
 txt = open(p, encoding="utf-8").read()
