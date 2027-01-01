@@ -798,7 +798,11 @@ def run_app(case, cfg, ctx):
     try:  # 케이스마다 새 세션: 앱 데이터가 초기화돼 항상 같은 상태(비로그인)에서 시작
         driver = webdriver.Remote(cfg.get("server", APPIUM_SERVER), options=opts)
     except Exception as e:
-        return [f"Appium 연결 실패: {str(e).splitlines()[0]} (Appium 서버와 에뮬레이터가 켜져 있는지 확인하세요)"], "", None
+        msg = str(e).splitlines()[0]
+        if "preinstalled" in msg or "provide 'app'" in msg:  # 기기·서버는 정상인데 테스트할 앱이 기기에 없음
+            pkg = app_caps(cfg).get("appium:appPackage", "")
+            return [f"Appium 연결 실패: 기기에 앱({pkg})이 설치돼 있지 않아요. 앱을 설치하거나 '설정' 시트 '앱 파일'에 .apk 경로를 적으세요"], "", None
+        return [f"Appium 연결 실패: {msg} (Appium 서버와 에뮬레이터가 켜져 있는지 확인하세요)"], "", None
     driver.implicitly_wait(cfg.get("timeout_ms", 5000) / 1000)
     try:
         reset_ios(driver, cfg)
