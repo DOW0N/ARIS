@@ -789,6 +789,9 @@ def device_log(driver, kind):
                      f"{'' if x.get('level') in (None, '', 'ALL') else '[' + x['level'] + '] '}{x.get('message', '')}" for x in entries)
 
 
+# shortcut: 실제 휴대폰(삼성)에서 본 무해한 기기 잡음만 뺌. 새 잡음이 원인 후보에 보이면 여기에 추가
+HARMLESS = re.compile(r"perf_hint|Access denied finding property|SurfaceFlinger|BLASTBufferQueue")
+APP_LIFE = re.compile(r"\s(?:AndroidRuntime|ActivityManager|ActivityTaskManager)\s*:")  # 앱 이름이 나오는 시스템 줄 중 앱 시작 · 종료 · 비정상 종료 기록
 LOGCAT_PID = re.compile(r"\d\d-\d\d\s+[\d:.]+\s+(\d+)\s+\d+\s+[VDIWEF]\s")  # logcat 한 줄: 날짜 시각 PID TID 수준 태그
 
 
@@ -810,7 +813,7 @@ def app_log(full, pkg, pids):
     휴대폰은 화면 · 배터리 같은 시스템 오류 줄이 계속 찍혀서, 그대로 두면 원인 후보가 잡음으로 채워진다."""
     pids = pids | set(re.findall(rf"(\d+):{re.escape(pkg)}", full)) | set(re.findall(rf"Process: {re.escape(pkg)}, PID: (\d+)", full))
     pids.discard("")
-    mine = [x for x in full.splitlines() if pkg in x or ((m := LOGCAT_PID.search(x)) and m[1] in pids)]
+    mine = [x for x in full.splitlines() if (pkg in x and APP_LIFE.search(x)) or ((m := LOGCAT_PID.search(x)) and m[1] in pids)]
     return mine, pids
 
 
@@ -839,7 +842,7 @@ def run_app(case, cfg, ctx):
             full = device_log(driver, kind)
             if kind == "logcat" and pkg:  # shortcut: iOS syslog는 앱 줄을 따로 고르지 않음, iOS 실기기 검증 때 보강
                 mine, pids = app_log(full, pkg, {app_pid(driver, pkg)})
-                case["_hint_src"] = "\n".join(mine)
+                case["_hint_src"] = "\n".join(x for x in mine if not HARMLESS.search(x))
                 case["_log"] = "\n".join([f"[앱 로그] {pkg} (프로세스 {', '.join(sorted(pids)) or '확인 못 함'}) {len(mine)}줄",
                                           *(mine[-80:] or ["(없음)"]), "", "[기기 전체 로그 (참고, 마지막 300줄)]", *full.splitlines()[-300:]])
             else:

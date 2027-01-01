@@ -569,11 +569,16 @@ noise = ["23:25:27 01-01 23:25:28.607  1161  1206 E surfaceflinger: [getStandard
          "23:25:28 01-01 23:25:28.966  1098  1126 I HYPER-HAL: acquire(): HINT : list : [UCLAMP_MIN_BOOST / 0] [TIMEOUT / 0] [TID / 4366]",
          "23:25:28 01-01 23:25:29.098  1108  1139 E BatteryDump: !@new_battery_dump : 3972,-153,Charging",
          f"23:25:20 01-01 23:25:20.001  1500  1600 I ActivityManager: Start proc 5000:{PKG}/u0a123 for top-activity"]
-app_ok = ["23:25:30 01-01 23:25:30.100  5000  5000 I MyDemoApp: login button clicked"]
+app_ok = ["23:25:30 01-01 23:25:30.100  5000  5000 I MyDemoApp: login button clicked",
+          "23:32:41 01-01 23:32:42.054  5000  5066 E perf_hint: Session ID too large, must fit 32-bit integer",
+          '23:32:41 01-01 23:32:42.074  5000  5000 W libc    : Access denied finding property "vendor.perf.ems.egg"']
+noise += [f"23:32:41 01-01 23:32:42.065  1161  1161 E SurfaceFlinger: alpha changed - Surface(name=ActivityRecord{{1 u0 {PKG}/.view.activities",
+          f"23:32:58 01-01 23:32:58.973 16465 16516 I appium  : child nodes ... {PKG} not found"]
 full = "\n".join(noise + app_ok)
 mine, pids = aris.app_log(full, PKG, {""})
-assert pids == {"5000"} and len(mine) == 2 and not any("surfaceflinger" in x for x in mine), (pids, mine)  # 앱 시작 기록 + 앱 줄
-assert logs.save("LA1", full, "artifacts", (), "\n".join(mine))[1] == [logs.NO_APP_ERROR]  # 오류 없이 잘못 동작한 결함
+assert pids == {"5000"} and len(mine) == 4 and not any(s in x for x in mine for s in ("urfaceFlinger", "appium")), (pids, mine)  # 시작 기록 + 앱 줄 3
+src = "\n".join(x for x in mine if not aris.HARMLESS.search(x))
+assert logs.save("LA1", full, "artifacts", (), src)[1] == [logs.NO_APP_ERROR]  # 기기 잡음은 빼고 보면 오류 없이 잘못 동작한 결함
 crash = "23:25:31 01-01 23:25:31.200  5000  5010 E AndroidRuntime: FATAL EXCEPTION: main"
 mine, _ = aris.app_log(full + "\n" + crash, PKG, {"5000"})
 assert logs.save("LA2", full, "artifacts", (), "\n".join(mine))[1] == [crash], mine  # 앱 오류만 원인 후보로
