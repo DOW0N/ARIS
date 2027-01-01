@@ -17,6 +17,7 @@ import time
 import traceback
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import urlparse
 
 import requests
 import yaml
@@ -321,9 +322,14 @@ def run_web(case, cfg, ctx):
     timeout_ms = cfg.get("timeout_ms", 5000)
     dialogs = []  # 알림창(alert/confirm) 내용. 확인을 눌러 닫고 기록만 남긴다
     trace = collections.deque(maxlen=logs.MAX_LINES)  # 실패 시 첨부할 브라우저 로그: 이동 · 콘솔 오류 · 실패한 요청
+    site = (urlparse(base).hostname or "").removeprefix("www.")
 
     def note(text):
         trace.append(f"{datetime.now():%H:%M:%S} {text}")
+
+    def where(url):  # 테스트 대상이 아닌 곳(광고·추적·외부 CDN) 요청은 표시해 두고 원인 후보에서 뒤로 미룸
+        host = urlparse(url).hostname or ""
+        return "" if not site or host == site or host.endswith("." + site) else " (외부)"
 
     ready = set()  # 문서가 열린(commit된) iframe만 자동 탐색: 로딩이 안 끝나는 광고·추적 iframe에서 무한 대기 방지
 
@@ -332,9 +338,9 @@ def run_web(case, cfg, ctx):
         pg.on("framenavigated", lambda f: (ready.add(f), f == pg.main_frame and note(f"[이동] {f.url}")))
         pg.on("console", lambda m: m.type in ("error", "warning") and note(f"[콘솔 {m.type}] {m.text}"))
         pg.on("pageerror", lambda err: note(f"[페이지 오류] {err}"))
-        pg.on("requestfailed", lambda r: note(f"[요청 실패] {r.method} {r.url} ({r.failure})"))
+        pg.on("requestfailed", lambda r: note(f"[요청 실패] {r.method} {r.url} ({r.failure}){where(r.url)}"))
         pg.on("response", lambda r: r.status >= 400 and not r.url.endswith("/favicon.ico")  # 파비콘 없음은 잡음
-              and note(f"[응답 {r.status}] {r.request.method} {r.url}"))
+              and note(f"[응답 {r.status}] {r.request.method} {r.url}{where(r.url)}"))
         return pg
 
     pages = [watch(session.new_page())]  # 새창을 열면 뒤에 쌓이고, 창닫기 하면 이전 창으로

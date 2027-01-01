@@ -28,17 +28,18 @@ def clean(text, secrets=()):
 
 
 def hints(text, n=5):
-    """오류로 보이는 줄을 중복 없이 최대 n개 (뒤쪽, 즉 실패 시점에 가까운 줄 우선)."""
-    seen, out = set(), []
-    for line in reversed(text.splitlines()):
+    """오류로 보이는 줄을 중복 없이 최대 n개. 실패 시점에 가까운 줄 우선, 외부(광고·추적) 요청 줄은 자리가 남을 때만."""
+    seen, own, ext = set(), [], []
+    for i, line in enumerate(reversed(text.splitlines())):
         line = line.strip()
         key = re.sub(r"^\S*\d\d:\d\d:\d\d\S*\s*", "", line)[:120]  # 시각만 다른 같은 줄은 하나로
-        if line and key not in seen and _HINT.search(line):
-            seen.add(key)
-            out.append(line[:200])
-            if len(out) == n:
-                break
-    return out[::-1]
+        if not line or key in seen or "[이동]" in line or not _HINT.search(line):  # 이동 기록은 주소 속 단어에 걸릴 뿐
+            continue
+        seen.add(key)
+        short = re.sub(r"\?\S{30,}", "?…", line)[:200]  # 추적용 긴 주소 값은 원인 후보에선 생략 (파일엔 그대로)
+        (ext if "(외부)" in line else own).append((i, short))
+    picked = own[:n] + ext[:max(0, n - len(own))]
+    return [x for _, x in sorted(picked, reverse=True)]
 
 
 def save(case_id, text, folder, secrets=()):

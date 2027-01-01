@@ -556,6 +556,13 @@ h = logs.hints("10:00:01 [이동] http://a\n10:00:02 [콘솔 error] TypeError: x
                "10:00:04 [콘솔 error] TypeError: x is undefined\n01-01 D AndroidRuntime: ok\n01-01 E AndroidRuntime: FATAL EXCEPTION: main")
 assert h == ["10:00:03 [응답 500] GET http://a/api", "10:00:04 [콘솔 error] TypeError: x is undefined",
              "01-01 E AndroidRuntime: FATAL EXCEPTION: main"], h  # 시각만 다른 같은 줄은 한 번, 정보(D) 줄은 제외
+# 1/1 실제 실행에서 나온 잡음: 주소 속 'error' 단어, 외부 추적 요청, 추적용 긴 주소 값
+h2 = logs.hints("22:55:07 [이동] https://x.com/javascript_error\n22:55:16 [응답 404] GET https://x.com/asdf.jpg\n"
+                "22:55:17 [요청 실패] GET https://1.log.optimizely.com/event?a=298279967&d=298279967&y=false&n=https (net::ERR_NAME_NOT_RESOLVED) (외부)\n"
+                "22:55:17 [응답 404] GET https://x.com/hjkl.jpg", n=2)
+assert h2 == ["22:55:16 [응답 404] GET https://x.com/asdf.jpg", "22:55:17 [응답 404] GET https://x.com/hjkl.jpg"], h2
+h3 = logs.hints("10:00:01 [요청 실패] GET https://ad.net/e?a=1111111111&b=2222222222&c=333333 (failed) (외부)\n10:00:02 [응답 500] GET https://x.com/api")
+assert h3 == ["10:00:01 [요청 실패] GET https://ad.net/e?… (failed) (외부)", "10:00:02 [응답 500] GET https://x.com/api"], h3  # 자리 남으면 외부도, 시간순
 p, _ = logs.save("L0", "\n".join(f"line {i}" for i in range(1000)), "artifacts")
 txt = open(p, encoding="utf-8").read()
 assert "line 999" in txt and "line 0\n" not in txt and "600줄 생략" in txt and logs.save("L1", "  ", "artifacts") == (None, [])
